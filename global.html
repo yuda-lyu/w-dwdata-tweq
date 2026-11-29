@@ -142,13 +142,16 @@
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>基於檔案之下載台灣氣象署地震數據與任務建構器</p>
 <p>因各檔案小，真實數據直接視為hash數據做差異比對</p>
-<p>執行階段最新數據放置於fdDwAttime，結束前只把本輪處理成功之項更新至fdDwCurrent(全部成功時為完全同步；處理失敗或未處理之項維持前次內容、下輪重試；本輪取消時不更新)，見w-dwdata-builder</p></li></ul></dd>
+<p>執行階段最新數據放置於fdDwAttime，結束前只把本輪處理成功之項更新至fdDwCurrent(全部成功時為完全同步；處理失敗或未處理之項維持前次內容、下輪重試；本輪取消時不更新)，見w-dwdata-builder</p>
+<p>預設之funDownload、funRemove、funAdd與funModify，其資料夾之建立、清空、複製、改名、刪除與查詢失敗時拋出固定訊息之錯誤(不帶路徑與原錯誤訊息，原錯誤帶系統錯誤碼者另設於code)：funRemove、funAdd、funModify失敗者該項列為失敗、下輪重試；funDownload失敗者取消本輪</p>
+<p>預設之funDownload、funRemove、funAdd與funModify，其主鍵值字串化後須為單一名稱(非空、非'.'與'..'、不含'/'、反斜線與NUL，Windows另不得含冒號)，不符者不以其寫入或刪除任何檔案：funDownload不寫該項數據檔但仍列入清單，由funRemove、funAdd、funModify將該項列為失敗(本輪不取消)</p>
+<p>各工作資料夾(fdTagRemove、fdDwAttime、fdDwCurrent、fdResult、fdResultTemp、fdTaskCpActualSrc、fdTaskCpSrc)須兩兩不同且互不包含，違者拒絕(reject)且不建立任何資料夾；以path.resolve後之字面路徑判定，不解析連結</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WDwdataTweq.mjs.html">WDwdataTweq.mjs</a>, <a href="WDwdataTweq.mjs.html#line119">line 119</a>
+        <a href="WDwdataTweq.mjs.html">WDwdataTweq.mjs</a>, <a href="WDwdataTweq.mjs.html#line134">line 134</a>
     </li></ul></dd>
     
 
@@ -195,7 +198,7 @@
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>import w from 'wsemi'import WDwdataTweq from './src/WDwdataTweq.mjs'//fdTagRemovelet fdTagRemove = `./_tagRemove`w.fsCleanFolder(fdTagRemove)//fdDwAttimelet fdDwAttime = `./_dwAttime`w.fsCleanFolder(fdDwAttime)//fdDwCurrentlet fdDwCurrent = `./_dwCurrent`w.fsCleanFolder(fdDwCurrent)//fdResultlet fdResult = `./_result`w.fsCleanFolder(fdResult)//fdTaskCpActualSrclet fdTaskCpActualSrc = `./_taskCpActualSrc`w.fsCleanFolder(fdTaskCpActualSrc)//fdTaskCpSrclet fdTaskCpSrc = `./_taskCpSrc`w.fsCleanFolder(fdTaskCpSrc)let dayStart = '2022-01-01'let dayEnd = '2022-12-31'let opt = {    fdTagRemove,    fdDwAttime,    fdDwCurrent,    fdResult,    fdTaskCpActualSrc,    fdTaskCpSrc,    // srLog,    // useShowLog,    // funDownload,    // funGetCurrent,    // funRemove,    // funAdd,    // funModify,}let ev = await WDwdataTweq(dayStart, dayEnd, opt)    .catch((err) => {        console.log(err)    })ev.on('change', (msg) => {    delete msg.type    console.log('change', msg)})// change { event: 'start', msg: 'running...' }// change { event: 'proc-callfun-afterStart', msg: 'start...' }// change { event: 'proc-callfun-afterStart', msg: 'done' }// change { event: 'proc-callfun-download', msg: 'start...' }// change { event: 'proc-callfun-download', num: 2, msg: 'done' }// change { event: 'proc-callfun-getCurrent', msg: 'start...' }// change { event: 'proc-callfun-getCurrent', num: 0, msg: 'done' }// change { event: 'proc-compare', msg: 'start...' }// change { event: 'proc-compare', numRemove: 0, numAdd: 2, numModify: 0, numSame: 0, msg: 'done' }// change { event: 'proc-add-callfun-add', id: '111001', msg: 'start...' }// change { event: 'proc-add-callfun-add', id: '111001', msg: 'done' }// change { event: 'proc-add-callfun-add', id: '111002', msg: 'start...' }// change { event: 'proc-add-callfun-add', id: '111002', msg: 'done' }// ...</code></pre>
+    <pre class="prettyprint"><code>import w from 'wsemi'import WDwdataTweq from './src/WDwdataTweq.mjs'//fdTagRemovelet fdTagRemove = `./_tagRemove`w.fsCleanFolder(fdTagRemove)//fdDwAttimelet fdDwAttime = `./_dwAttime`w.fsCleanFolder(fdDwAttime)//fdDwCurrentlet fdDwCurrent = `./_dwCurrent`w.fsCleanFolder(fdDwCurrent)//fdResultlet fdResult = `./_result`w.fsCleanFolder(fdResult)//fdResultTemplet fdResultTemp = `./_resultTemp`w.fsCleanFolder(fdResultTemp)//fdTaskCpActualSrclet fdTaskCpActualSrc = `./_taskCpActualSrc`w.fsCleanFolder(fdTaskCpActualSrc)//fdTaskCpSrclet fdTaskCpSrc = `./_taskCpSrc`w.fsCleanFolder(fdTaskCpSrc)let dayStart = '2022-01-01'let dayEnd = '2022-12-31'let opt = {    fdTagRemove,    fdDwAttime,    fdDwCurrent,    fdResult,    fdResultTemp,    fdTaskCpActualSrc,    fdTaskCpSrc,    // srLog,    // useShowLog,    // funDownload,    // funGetCurrent,    // funRemove,    // funAdd,    // funModify,}let ev = await WDwdataTweq(dayStart, dayEnd, opt)    .catch((err) => {        console.log(err)    })ev.on('change', (msg) => {    delete msg.type    console.log('change', msg)})// change { event: 'start', msg: 'running...' }// change { event: 'proc-callfun-afterStart', msg: 'start...' }// change { event: 'proc-callfun-afterStart', msg: 'done' }// change { event: 'proc-callfun-download', msg: 'start...' }// change { event: 'proc-callfun-download', num: 2, msg: 'done' }// change { event: 'proc-callfun-getCurrent', msg: 'start...' }// change { event: 'proc-callfun-getCurrent', num: 0, msg: 'done' }// change { event: 'proc-compare', msg: 'start...' }// change { event: 'proc-compare', numRemove: 0, numAdd: 2, numModify: 0, numSame: 0, msg: 'done' }// change { event: 'proc-add-callfun-add', id: '111001', msg: 'start...' }// change { event: 'proc-add-callfun-add', id: '111001', msg: 'done' }// change { event: 'proc-add-callfun-add', id: '111002', msg: 'start...' }// change { event: 'proc-add-callfun-add', id: '111002', msg: 'done' }// ...</code></pre>
 
 
 
@@ -397,7 +400,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入各筆數據之主鍵字串，預設'id'</p></td>
+            <td class="description last"><p>輸入各筆數據之主鍵字串，使用預設funDownload、funRemove、funAdd或funModify時各筆主鍵值須為單一名稱(見上方說明)，預設'id'</p></td>
         </tr>
 
     
@@ -477,7 +480,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入當前下載數據資料夾字串，預設'./_dwAttime'</p></td>
+            <td class="description last"><p>輸入當前下載數據資料夾字串，各項數據存為&lt;主鍵值&gt;.json，預設funDownload每次執行時清空此資料夾，故勿放置其他檔案或其他工作資料夾，須為實體資料夾(不得為連結)，預設'./_dwAttime'</p></td>
         </tr>
 
     
@@ -558,6 +561,46 @@
             
 
             <td class="description last"><p>輸入已下載數據所連動生成數據資料夾字串，預設'./_result'</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>fdResultTemp</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>'./_resultTemp'</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入預設funAdd與funModify下載與處理圖檔之暫存資料夾字串，建議與fdResult位於同一磁碟(否則另需複製)，預設'./_resultTemp'</p></td>
         </tr>
 
     
@@ -757,7 +800,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入取得當前下載數據之函數，回傳資料陣列，預設null</p></td>
+            <td class="description last"><p>輸入取得當前下載數據之函數，回傳資料陣列，未給予時自氣象署下載後清空fdDwAttime，再將各項寫為fdDwAttime/&lt;主鍵值&gt;.json(主鍵值不能作為單一名稱之項不寫檔，仍列入清單)；自定義函數亦須將各項寫入fdDwAttime並自行清除不在本次數據內之舊檔，否則舊檔會於全部成功之輪同步回fdDwCurrent而重複判為刪除，預設null</p></td>
         </tr>
 
     
@@ -797,7 +840,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入取得已下載數據之函數，回傳資料陣列，預設null</p></td>
+            <td class="description last"><p>輸入取得已下載數據之函數，回傳資料陣列，未給予時讀取fdDwCurrent第1層之各數據檔，預設null</p></td>
         </tr>
 
     
@@ -837,7 +880,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入當有新資料時，需要連動處理之函數，預設null</p></td>
+            <td class="description last"><p>輸入當有新資料時，需要連動處理之函數，須可重複執行，未給予時於fdResultTemp下載地震圖檔並裁切，全部成功後才以其替換fdResult/&lt;主鍵值&gt;資料夾(不存在時建立)，任一步失敗時該資料夾既有內容不變且該項失敗(僅於換上新內容及移回舊內容皆失敗時，舊內容保留於暫存資料夾)，該位置為檔案或連結時該項失敗，預設null</p></td>
         </tr>
 
     
@@ -877,7 +920,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入當有資料需更新時，需要連動處理之函數，預設null</p></td>
+            <td class="description last"><p>輸入當有資料需更新時，需要連動處理之函數，須可重複執行，未給予時同funAdd之預設處理，預設null</p></td>
         </tr>
 
     
@@ -917,7 +960,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入當有資料需刪除時，需要連動處理之函數，預設null</p></td>
+            <td class="description last"><p>輸入當有資料需刪除時，需要連動處理之函數，須可重複執行，未給予時刪除fdResult/&lt;主鍵值&gt;資料夾，該位置不存在視為已刪除，為檔案或連結時不刪除且該項失敗，預設null</p></td>
         </tr>
 
     
@@ -990,7 +1033,7 @@
 
         
 <div class="param-desc">
-    <p>回傳事件物件，可呼叫函數on監聽change與end事件</p>
+    <p>回傳事件物件，可呼叫函數on監聽change事件與end事件，end事件之監聽函數接收本輪結果物件{ success, failed, msgCancel }(格式見w-dwdata-builder)</p>
 </div>
 
 
@@ -1220,7 +1263,7 @@
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Nov 29 2026 04:29:35 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Nov 29 2026 11:48:21 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
