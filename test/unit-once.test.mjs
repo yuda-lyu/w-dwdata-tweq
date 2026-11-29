@@ -36,6 +36,10 @@ describe('once', function() {
         let fdResult = `./${tag}_result`
         w.fsCleanFolder(fdResult)
 
+        //fdResultTemp
+        let fdResultTemp = `./${tag}_resultTemp`
+        w.fsCleanFolder(fdResultTemp)
+
         //fdTaskCpActualSrc
         let fdTaskCpActualSrc = `./${tag}_taskCpActualSrc`
         w.fsCleanFolder(fdTaskCpActualSrc)
@@ -73,6 +77,7 @@ describe('once', function() {
             fdDwAttime,
             fdDwCurrent,
             fdResult,
+            fdResultTemp,
             fdTaskCpActualSrc,
             fdTaskCpSrc,
             // srLog,
@@ -122,6 +127,7 @@ describe('once', function() {
         w.fsDeleteFolder(fdDwAttime)
         w.fsDeleteFolder(fdDwCurrent)
         w.fsDeleteFolder(fdResult)
+        w.fsDeleteFolder(fdResultTemp)
         w.fsDeleteFolder(fdTaskCpActualSrc)
         w.fsDeleteFolder(fdTaskCpSrc)
 

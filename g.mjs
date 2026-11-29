@@ -21,6 +21,10 @@ w.fsCleanFolder(fdDwCurrent)
 let fdResult = `./_result`
 w.fsCleanFolder(fdResult)
 
+//fdResultTemp
+let fdResultTemp = `./_resultTemp`
+w.fsCleanFolder(fdResultTemp)
+
 //fdTaskCpActualSrc
 let fdTaskCpActualSrc = `./_taskCpActualSrc`
 w.fsCleanFolder(fdTaskCpActualSrc)
@@ -36,6 +40,7 @@ let opt = {
     fdDwAttime,
     fdDwCurrent,
     fdResult,
+    fdResultTemp,
     fdTaskCpActualSrc,
     fdTaskCpSrc,
     // srLog,

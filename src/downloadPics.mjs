@@ -2,6 +2,7 @@ import pmSeries from 'wsemi/src/pmSeries.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
 import downloadFile from './downloadFile.mjs'
+import chkFsResult from './chkFsResult.mjs'
 
 
 let downloadPics = async (fd, v) => {
@@ -17,7 +18,7 @@ let downloadPics = async (fd, v) => {
 
     //check
     if (!fsIsFolder(fd)) {
-        fsCreateFolder(fd)
+        chkFsResult(fsCreateFolder(fd), 'failed to create folder for pictures')
     }
 
     //ms

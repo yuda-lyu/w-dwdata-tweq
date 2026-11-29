@@ -40,6 +40,10 @@ w.fsCleanFolder(fdDwCurrent)
 let fdResult = `./_result`
 w.fsCleanFolder(fdResult)
 
+//fdResultTemp
+let fdResultTemp = `./_resultTemp`
+w.fsCleanFolder(fdResultTemp)
+
 //fdTaskCpActualSrc
 let fdTaskCpActualSrc = `./_taskCpActualSrc`
 w.fsCleanFolder(fdTaskCpActualSrc)
@@ -55,6 +59,7 @@ let opt = {
     fdDwAttime,
     fdDwCurrent,
     fdResult,
+    fdResultTemp,
     fdTaskCpActualSrc,
     fdTaskCpSrc,
     // srLog,
@@ -90,6 +95,28 @@ ev.on('change', (msg) => {
 ```
 
 ## Breaking changes
+
+### The default functions report file operation errors, results are replaced only after success, work folders must not overlap, and the default `funDownload` empties `fdDwAttime`
+Applies to the release after 1.0.93.
+
+- **Before**: the default `funAdd`, `funModify` and `funRemove` ignored the `{ error }` returned by the `wsemi` file functions. A failed delete was reported as success and the result folder stayed forever; after a failed clean the pictures were downloaded anyway, so old files stayed; when `fdResult/<id>` was a junction, the pictures were written into its target. The default `funDownload` did not empty `fdDwAttime`: an item that left the download range was synchronized back into `fdDwCurrent`, was judged as removed again in later rounds (calling `funRemove` again), and when it came back with the same content it was judged as unchanged, so its result was not created again.
+- **After**: a failed file operation throws an `Error` with a fixed message that contains no path and no original error text. `code` is set when the original error has a system error code such as `EPERM`.
+  - `funRemove`, `funAdd`, `funModify`: the item emits an `error` event, is listed in `failed` and in the `warn` event `fail-items-stage-main`, is not applied to `fdDwCurrent`, and is processed again in the next round.
+  - `funDownload`: the round is canceled (`msgCancel`) and `fdDwCurrent` is not changed.
+- The default `funRemove` treats a missing `fdResult/<id>` as removed. If the path exists but is not a real folder (a file, a symbolic link or a junction, including a link whose target is gone), nothing is deleted and the item is reported as failed.
+- The default `funAdd` and `funModify` download and crop the pictures in a temporary folder inside the new option `fdResultTemp` (default `./_resultTemp`), and replace `fdResult/<id>` only after every step succeeded. If downloading, cropping or replacing fails, the existing content of `fdResult/<id>` stays unchanged, the item is reported as failed and the temporary files are removed. After success the folder contains only the new files (before, the folder was emptied first, so a failed download lost the old files). If `fdResultTemp` is on another drive or mount point than `fdResult`, the new files are first copied to a temporary folder `fdResult/.tmp-*` and swapped from there. Only if both putting the new content in place and moving the old content back fail, the old content is kept in the temporary folder and the message is `failed to restore result folder`.
+- The primary key value of an item is used as a file or folder name by the default `funDownload`, `funRemove`, `funAdd` and `funModify`: it must be a single name — not empty, not `.` or `..`, and without `/`, `\` or NUL; on Windows it must also not contain `:`. Otherwise no file is written or removed with that value: the default `funDownload` writes no data file for the item but keeps it in the list, and `funRemove`, `funAdd` and `funModify` report it as failed; the round is not canceled.
+- The work folders `fdTagRemove`, `fdDwAttime`, `fdDwCurrent`, `fdResult`, `fdResultTemp`, `fdTaskCpActualSrc` and `fdTaskCpSrc` must be different and must not contain one another, otherwise the factory function rejects with `invalid working folders: they must not be the same or contain one another` and creates nothing. The paths are compared as written (after `path.resolve`); links are not resolved.
+- The default `funDownload` empties `fdDwAttime` after the download and before writing the new files. An item that leaves the download range is removed once and disappears from `fdDwCurrent`; when it comes back, it is added again. A round with a failed or empty download still changes nothing in `fdDwCurrent`.
+- Messages: `failed to create result folder`, `failed to check result folder`, `failed to create temp folder`, `failed to replace result folder`, `failed to restore result folder`, `failed to delete result folder`, `result folder is not a folder`, `failed to clean fdDwAttime`, `invalid primary key value: must be a single file or folder name`, `invalid primary key value: result folder must be strictly inside fdResult`.
+- **Migration**:
+  - With the default `funDownload`, everything in `fdDwAttime` is deleted in every round. Do not keep other files there.
+  - Check that the work folders (including the new `fdResultTemp`) do not overlap. Keep `fdResultTemp` on the same drive as `fdResult`.
+  - If you use the default functions with a custom `keyId` or a custom `funDownload`, make sure the key values are valid single names.
+  - If `fdDwAttime` is a file, a symbolic link or a junction, every round is now canceled. Use a real folder. (Before, with a junction, a round in which every item succeeded already failed to synchronize into `fdDwCurrent`.)
+  - If `fdResult/<id>` is a file, a symbolic link or a junction, the item is now reported as failed by the default `funAdd`, `funModify` and `funRemove`.
+  - In the first round after the upgrade, items left in `fdDwCurrent` that are outside the download range are removed once more (`funRemove` must be safe to call again) and then disappear. Results already missing for items that left the range and came back are not created automatically: delete `fdDwCurrent/<id>.json` to have such an item added again.
+  - A custom `funDownload` must remove its own outdated files from `fdDwAttime`.
 
 ### One failing item no longer cancels the round; only successful items go into `fdDwCurrent`
 Applies to the release after 1.0.91 (with `w-dwdata-builder` 1.1.46 and `w-data-scheduler` 1.0.77 or later).

@@ -18,6 +18,9 @@ import downloadEqs from './downloadEqs.mjs'
 import parseData from './parseData.mjs'
 import downloadPics from './downloadPics.mjs'
 import cropPic from './cropPic.mjs'
+import chkFsResult from './chkFsResult.mjs'
+import chkPath from './chkPath.mjs'
+import renewFolder from './renewFolder.mjs'
 
 
 /**
@@ -27,25 +30,32 @@ import cropPic from './cropPic.mjs'
  *
  * 執行階段最新數據放置於fdDwAttime，結束前只把本輪處理成功之項更新至fdDwCurrent(全部成功時為完全同步；處理失敗或未處理之項維持前次內容、下輪重試；本輪取消時不更新)，見w-dwdata-builder
  *
+ * 預設之funDownload、funRemove、funAdd與funModify，其資料夾之建立、清空、複製、改名、刪除與查詢失敗時拋出固定訊息之錯誤(不帶路徑與原錯誤訊息，原錯誤帶系統錯誤碼者另設於code)：funRemove、funAdd、funModify失敗者該項列為失敗、下輪重試；funDownload失敗者取消本輪
+ *
+ * 預設之funDownload、funRemove、funAdd與funModify，其主鍵值字串化後須為單一名稱(非空、非'.'與'..'、不含'/'、反斜線與NUL，Windows另不得含冒號)，不符者不以其寫入或刪除任何檔案：funDownload不寫該項數據檔但仍列入清單，由funRemove、funAdd、funModify將該項列為失敗(本輪不取消)
+ *
+ * 各工作資料夾(fdTagRemove、fdDwAttime、fdDwCurrent、fdResult、fdResultTemp、fdTaskCpActualSrc、fdTaskCpSrc)須兩兩不同且互不包含，違者拒絕(reject)且不建立任何資料夾；以path.resolve後之字面路徑判定，不解析連結
+ *
  * @param {String} dayStart 輸入數據開始日字串，需為'YYYY-MM-DD'格式之有效日期，如'2022-01-01'，氣象署端為整日含括故當日數據亦會取得
  * @param {String} dayEnd 輸入數據結束日字串，需為'YYYY-MM-DD'格式之有效日期，如'2022-12-31'，氣象署端為整日含括故當日數據亦會取得
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {String} [opt.keyId='id'] 輸入各筆數據之主鍵字串，預設'id'
+ * @param {String} [opt.keyId='id'] 輸入各筆數據之主鍵字串，使用預設funDownload、funRemove、funAdd或funModify時各筆主鍵值須為單一名稱(見上方說明)，預設'id'
  * @param {String} [opt.fdTagRemove='./_tagRemove'] 輸入暫存標記為刪除數據資料夾字串，預設'./_tagRemove'
- * @param {String} [opt.fdDwAttime='./_dwAttime'] 輸入當前下載數據資料夾字串，預設'./_dwAttime'
+ * @param {String} [opt.fdDwAttime='./_dwAttime'] 輸入當前下載數據資料夾字串，各項數據存為<主鍵值>.json，預設funDownload每次執行時清空此資料夾，故勿放置其他檔案或其他工作資料夾，須為實體資料夾(不得為連結)，預設'./_dwAttime'
  * @param {String} [opt.fdDwCurrent='./_dwCurrent'] 輸入已下載數據資料夾字串，預設'./_dwCurrent'
  * @param {String} [opt.fdResult='./_result'] 輸入已下載數據所連動生成數據資料夾字串，預設'./_result'
+ * @param {String} [opt.fdResultTemp='./_resultTemp'] 輸入預設funAdd與funModify下載與處理圖檔之暫存資料夾字串，建議與fdResult位於同一磁碟(否則另需複製)，預設'./_resultTemp'
  * @param {String} [opt.fdTaskCpActualSrc='./_taskCpActualSrc'] 輸入任務狀態之來源端完整資料夾字串，預設'./_taskCpActualSrc'
  * @param {String} [opt.fdTaskCpSrc='./_taskCpSrc'] 輸入任務狀態之來源端資料夾字串，預設'./_taskCpSrc'
  * @param {Object} [opt.srLog=null] 輸入事件紀錄物件，需提供函數info、warn與error，各接收一紀錄物件，供偵測數據變更時紀錄各階段事件，未提供時不進行紀錄，warn用於逐項處理有失敗之彙總(fail-items-stage-main)與更新fdDwCurrent時未套用之項(move-data-to-current)，預設null
  * @param {Boolean} [opt.useShowLog=true] 輸入是否於偵測過程將錯誤與取消訊息輸出至console布林值，預設true
- * @param {Function} [opt.funDownload=null] 輸入取得當前下載數據之函數，回傳資料陣列，預設null
- * @param {Function} [opt.funGetCurrent=null] 輸入取得已下載數據之函數，回傳資料陣列，預設null
- * @param {Function} [opt.funAdd=null] 輸入當有新資料時，需要連動處理之函數，預設null
- * @param {Function} [opt.funModify=null] 輸入當有資料需更新時，需要連動處理之函數，預設null
- * @param {Function} [opt.funRemove=null] 輸入當有資料需刪除時，需要連動處理之函數，預設null
+ * @param {Function} [opt.funDownload=null] 輸入取得當前下載數據之函數，回傳資料陣列，未給予時自氣象署下載後清空fdDwAttime，再將各項寫為fdDwAttime/<主鍵值>.json(主鍵值不能作為單一名稱之項不寫檔，仍列入清單)；自定義函數亦須將各項寫入fdDwAttime並自行清除不在本次數據內之舊檔，否則舊檔會於全部成功之輪同步回fdDwCurrent而重複判為刪除，預設null
+ * @param {Function} [opt.funGetCurrent=null] 輸入取得已下載數據之函數，回傳資料陣列，未給予時讀取fdDwCurrent第1層之各數據檔，預設null
+ * @param {Function} [opt.funAdd=null] 輸入當有新資料時，需要連動處理之函數，須可重複執行，未給予時於fdResultTemp下載地震圖檔並裁切，全部成功後才以其替換fdResult/<主鍵值>資料夾(不存在時建立)，任一步失敗時該資料夾既有內容不變且該項失敗(僅於換上新內容及移回舊內容皆失敗時，舊內容保留於暫存資料夾)，該位置為檔案或連結時該項失敗，預設null
+ * @param {Function} [opt.funModify=null] 輸入當有資料需更新時，需要連動處理之函數，須可重複執行，未給予時同funAdd之預設處理，預設null
+ * @param {Function} [opt.funRemove=null] 輸入當有資料需刪除時，需要連動處理之函數，須可重複執行，未給予時刪除fdResult/<主鍵值>資料夾，該位置不存在視為已刪除，為檔案或連結時不刪除且該項失敗，預設null
  * @param {Number} [opt.timeToleranceRemove=0] 輸入刪除任務之防抖時長，單位ms，預設0，代表不使用
- * @returns {Object} 回傳事件物件，可呼叫函數on監聽change與end事件
+ * @returns {Object} 回傳事件物件，可呼叫函數on監聽change事件與end事件，end事件之監聽函數接收本輪結果物件{ success, failed, msgCancel }(格式見w-dwdata-builder)
  * @example
  *
  * import w from 'wsemi'
@@ -67,6 +77,10 @@ import cropPic from './cropPic.mjs'
  * let fdResult = `./_result`
  * w.fsCleanFolder(fdResult)
  *
+ * //fdResultTemp
+ * let fdResultTemp = `./_resultTemp`
+ * w.fsCleanFolder(fdResultTemp)
+ *
  * //fdTaskCpActualSrc
  * let fdTaskCpActualSrc = `./_taskCpActualSrc`
  * w.fsCleanFolder(fdTaskCpActualSrc)
@@ -82,6 +96,7 @@ import cropPic from './cropPic.mjs'
  *     fdDwAttime,
  *     fdDwCurrent,
  *     fdResult,
+ *     fdResultTemp,
  *     fdTaskCpActualSrc,
  *     fdTaskCpSrc,
  *     // srLog,
@@ -145,17 +160,11 @@ let WDwdataTweq = async(dayStart, dayEnd, opt = {}) => {
     if (!isestr(fdDwAttime)) {
         fdDwAttime = `./_dwAttime`
     }
-    if (!fsIsFolder(fdDwAttime)) {
-        fsCreateFolder(fdDwAttime)
-    }
 
     //fdDwCurrent
     let fdDwCurrent = get(opt, 'fdDwCurrent')
     if (!isestr(fdDwCurrent)) {
         fdDwCurrent = `./_dwCurrent`
-    }
-    if (!fsIsFolder(fdDwCurrent)) {
-        fsCreateFolder(fdDwCurrent)
     }
 
     //fdResult
@@ -163,8 +172,11 @@ let WDwdataTweq = async(dayStart, dayEnd, opt = {}) => {
     if (!isestr(fdResult)) {
         fdResult = `./_result`
     }
-    if (!fsIsFolder(fdResult)) {
-        fsCreateFolder(fdResult)
+
+    //fdResultTemp, 預設funAdd與funModify下載與處理圖檔之暫存資料夾
+    let fdResultTemp = get(opt, 'fdResultTemp')
+    if (!isestr(fdResultTemp)) {
+        fdResultTemp = `./_resultTemp`
     }
 
     //fdTaskCpActualSrc, 儲存完整任務狀態資料夾
@@ -172,18 +184,24 @@ let WDwdataTweq = async(dayStart, dayEnd, opt = {}) => {
     if (!isestr(fdTaskCpActualSrc)) {
         fdTaskCpActualSrc = `./_taskCpActualSrc`
     }
-    if (!fsIsFolder(fdTaskCpActualSrc)) {
-        fsCreateFolder(fdTaskCpActualSrc)
-    }
 
     //fdTaskCpSrc
     let fdTaskCpSrc = get(opt, 'fdTaskCpSrc')
     if (!isestr(fdTaskCpSrc)) {
         fdTaskCpSrc = './_taskCpSrc'
     }
-    if (!fsIsFolder(fdTaskCpSrc)) {
-        fsCreateFolder(fdTaskCpSrc)
+
+    //check, 各工作資料夾須兩兩不同且互不包含(預設funDownload清空fdDwAttime、預設funRemove等刪除fdResult內之資料夾), 先於建立任何資料夾
+    if (chkPath.hasOverlap([fdTagRemove, fdDwAttime, fdDwCurrent, fdResult, fdResultTemp, fdTaskCpActualSrc, fdTaskCpSrc])) {
+        throw new Error(chkPath.msgOverlap)
     }
+
+    //建立工作資料夾, fdTagRemove由排程器於使用刪除防抖時建立
+    each([fdDwAttime, fdDwCurrent, fdResult, fdResultTemp, fdTaskCpActualSrc, fdTaskCpSrc], (fd) => {
+        if (!fsIsFolder(fd)) {
+            fsCreateFolder(fd)
+        }
+    })
 
     //srLog
     let srLog = get(opt, 'srLog', null)
@@ -230,11 +248,20 @@ let WDwdataTweq = async(dayStart, dayEnd, opt = {}) => {
         //reverse
         eqs = reverse(eqs)
 
+        //清空fdDwAttime使其僅含本次下載之項, 否則已移出下載區間之舊檔於全部成功之輪會被同步回fdDwCurrent, 下輪再次判為刪除; 清空失敗即取消本輪
+        //下載失敗或無數據之輪不同步, 故清空不影響fdDwCurrent
+        chkFsResult(fsCleanFolder(fdDwAttime), 'failed to clean fdDwAttime')
+
         each(eqs, (v) => {
 
-            let fp = `${fdDwAttime}/${v[keyId]}.json`
+            //check, 主鍵值不能作為fdDwAttime內之單一名稱者不寫任何檔, 仍列入清單, 由逐項處理函數判為失敗, 不中止本輪
+            if (chkPath.isItemName(fdDwAttime, v[keyId])) {
 
-            fs.writeFileSync(fp, JSON.stringify(v), 'utf8')
+                let fp = `${fdDwAttime}/${v[keyId]}.json`
+
+                fs.writeFileSync(fp, JSON.stringify(v), 'utf8')
+
+            }
 
         })
 
@@ -271,10 +298,27 @@ let WDwdataTweq = async(dayStart, dayEnd, opt = {}) => {
     //funRemoveDef
     let funRemoveDef = async(v) => {
 
-        let fd = `${fdResult}/${v[keyId]}`
-        if (fsIsFolder(fd)) {
-            fsDeleteFolder(fd)
+        //fd, 主鍵值不能作為單一名稱者拋錯
+        let fd = chkPath.getFdItem(fdResult, v[keyId])
+
+        //st, 以lstat判斷目標型別而不跟隨連結, 目標已不存在之連結亦能辨識
+        let st = null
+        try {
+            st = fs.lstatSync(fd)
         }
+        catch (err) {
+            if (err.code === 'ENOENT' || err.code === 'ENOTDIR') {
+                return //目標不存在視為已刪除; 上層非資料夾時Windows回ENOENT, 其他平台回ENOTDIR
+            }
+            chkFsResult({ error: err }, 'failed to check result folder')
+        }
+
+        //check, 存在而非實體資料夾(檔案、符號連結、junction)者不刪除且判為失敗
+        if (!st.isDirectory()) {
+            throw new Error('result folder is not a folder')
+        }
+
+        chkFsResult(fsDeleteFolder(fd), 'failed to delete result folder')
 
     }
     if (!isfun(funRemove)) {
@@ -294,16 +338,22 @@ let WDwdataTweq = async(dayStart, dayEnd, opt = {}) => {
 
     }
 
+    //renewResult, 預設funAdd與funModify之處理: 於fdResultTemp下載圖檔並裁切, 全部成功後才替換fdResult/<主鍵值>, 任一步失敗時既有結果不變
+    let renewResult = async(v) => {
+
+        //fd, 主鍵值不能作為單一名稱者拋錯
+        let fd = chkPath.getFdItem(fdResult, v[keyId])
+
+        await renewFolder(fd, fdResultTemp, async(fdNew) => {
+            await downloadAndCropPics(fdNew, v)
+        })
+
+    }
+
     //funAddDef
     let funAddDef = async(v) => {
 
-        let fd = `${fdResult}/${v[keyId]}`
-        if (!fsIsFolder(fd)) {
-            fsCreateFolder(fd)
-        }
-        fsCleanFolder(fd)
-
-        await downloadAndCropPics(fd, v)
+        await renewResult(v)
 
     }
     if (!isfun(funAdd)) {
@@ -313,13 +363,7 @@ let WDwdataTweq = async(dayStart, dayEnd, opt = {}) => {
     //funModifyDef
     let funModifyDef = async(v) => {
 
-        let fd = `${fdResult}/${v[keyId]}`
-        if (!fsIsFolder(fd)) {
-            fsCreateFolder(fd)
-        }
-        fsCleanFolder(fd)
-
-        await downloadAndCropPics(fd, v)
+        await renewResult(v)
 
     }
     if (!isfun(funModify)) {

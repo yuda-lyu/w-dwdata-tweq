@@ -19,5 +19,21 @@
 
 | 條號 | 規則 | 判準 / 對應測試 | 狀態 |
 |---|---|---|---|
-| R-IF-01 | `funAdd`、`funModify`、`funRemove` 單項失敗不取消本輪:該項記 `error`,逐項處理結束後發 1 筆 `warn` 事件 `fail-items-stage-main`,結束前階段照常執行;階段層級錯誤(如 `funDownload` 拋錯)仍取消本輪 | `test/unit-srLog.test.mjs`:`funAdd` 拋錯時之完整事件序列(無 `cancel-stage-main`、`cancel-stage-beforeEnd`,含 `warn`)、`srLog.warn` 紀錄、console 只輸出 1 筆錯誤;`funDownload` 拋錯時之取消事件與 console 取消訊息;依賴之 `warn` 轉交、`warn` 事件發送、取消訊息受 `useShowLog` 控制,各植變異皆轉紅。本庫測試之失敗項只驗 `funAdd`;`funModify`、`funRemove` 之單項失敗由依賴之測試涵蓋 | 已做 |
+| R-IF-01 | `funAdd`、`funModify`、`funRemove` 單項失敗不取消本輪:該項記 `error`,逐項處理結束後發 1 筆 `warn` 事件 `fail-items-stage-main`,結束前階段照常執行;階段層級錯誤(如 `funDownload` 拋錯)仍取消本輪 | `test/unit-srLog.test.mjs`:`funAdd` 拋錯時之完整事件序列(無 `cancel-stage-main`、`cancel-stage-beforeEnd`,含 `warn`)、`srLog.warn` 紀錄、console 只輸出 1 筆錯誤;`funDownload` 拋錯時之取消事件與 console 取消訊息;依賴之 `warn` 轉交、`warn` 事件發送、取消訊息受 `useShowLog` 控制,各植變異皆轉紅。`funModify`、`funRemove` 之單項失敗另由 `test/unit-fsError.test.mjs`(第 3 節之預設處理函數)涵蓋 | 已做 |
 | R-IF-02 | 依賴 `w-dwdata-builder` ≥ 1.1.46 | `package.json` 之版本範圍 | 已做 |
+
+## 3. 預設處理函數之檔案操作與下載資料夾
+
+> 需求出處:wsemi 之檔案函數(`fsCleanFolder`、`fsDeleteFolder`、`fsCreateFolder` 等)失敗時回傳 `{ error }` 而不拋錯,忽略回傳即靜默遺失(失敗項列成功而不重試);作法比照同系列之 `w-dwdata-tweqod` 1.0.94。R-FSE-05～07 為使用端需求之收尾裁定(同系列套件一致)。
+> 盤點指令(每處呼叫須經 `chkFsResult` 檢查回傳;唯一例外為 `renewFolder` 清除暫存資料夾之 `fsDeleteFolder`,清除失敗不影響該項結果):`git grep -nE "fs(CreateFolder|CleanFolder|DeleteFolder|DeleteFile|CopyFile|CopyFolder|RenameFolder)\(" -- src`
+> 測試共同事項:不連外部網站(以 `fetch` 替身回覆氣象署端回應、圖檔請求轉至本機假伺服器、其餘網址拋錯);建立、改名、複製、清空、刪除、查詢被拒以 `fs` 替身對指定路徑拋系統錯誤;共用工具 `test/lib/runTools.mjs`。
+
+| 條號 | 規則 | 判準 / 對應測試 | 狀態 |
+|---|---|---|---|
+| R-FSE-01 | 預設 `funAdd`、`funModify` 與 `downloadPics` 之檔案操作,有 `error` 即拋出固定訊息之錯誤(`src/chkFsResult.mjs`:不帶路徑、主鍵值與原錯誤訊息,不附 `cause`,原錯誤帶系統錯誤碼者設於 `code`);逐項函數失敗者該項列 `failed`、不進 `fdDwCurrent`、下輪重試。`fdResult/<主鍵值>` 為檔案或連結者該項失敗,不經連結寫入、不下載 | `test/unit-fsError.test.mjs` 之「預設funAdd」「預設funModify」「downloadPics」各案、`test/unit-renew.test.mjs`;各檢查點拿掉皆轉紅 | 已做 |
+| R-FSE-02 | 預設 `funRemove`:以 `lstat` 判定(不跟隨連結);目標不存在(`ENOENT`,上層非資料夾時其他平台回 `ENOTDIR`)視為已刪除;查詢出現其他錯誤、目標存在而非實體資料夾(檔案、符號連結、junction,含目標已不存在者)、刪除回 `error` 者,拋固定訊息錯誤而該項失敗,不刪除連結亦不跟隨 | `test/unit-fsError.test.mjs` 之「預設funRemove」各案;檔案符號連結案於無建立權限(Windows `EPERM`)時略過(與 junction 同一分支) | 已做 |
+| R-FSE-03 | 預設 `funDownload` 於下載後、寫檔前清空 `fdDwAttime`,清空失敗即取消本輪;移出下載區間之項只判刪除一次,舊檔不留於 `fdDwCurrent`,重新出現時判新增。下載失敗、無數據、寫檔失敗之輪不同步,`fdDwCurrent` 與結果維持前次內容(依賴行為) | `test/unit-fsError.test.mjs` 之「預設funDownload」各案(多輪區間移動、重新出現、清空失敗、非 2xx 與空回應與寫檔失敗、刪除防抖、各函數皆預設);不清空、清空不檢查、清空移到寫檔後皆轉紅 | 已做 |
+| R-FSE-04 | 建構期建夾(`fdDwAttime`、`fdDwCurrent`、`fdResult`、`fdResultTemp`、`fdTaskCpActualSrc`、`fdTaskCpSrc`)未檢查回傳 | 實跑(各位置被檔案占用):`fdDwAttime`、`fdDwCurrent`、`fdResult` 於其後之階段顯現失敗(取消本輪或逐項失敗),`fdResultTemp` 於預設 `funAdd`、`funModify` 逐項失敗;`fdTaskCpActualSrc`、`fdTaskCpSrc` 無任何錯誤、各項照列成功(任務狀態寫入錯誤由依賴之下層吞下)。併排程第 725 項(下層回報讀寫失敗後各層處理) | 未做(待第 725 項) |
+| R-FSE-05 | 各工作資料夾(`fdTagRemove`、`fdDwAttime`、`fdDwCurrent`、`fdResult`、`fdResultTemp`、`fdTaskCpActualSrc`、`fdTaskCpSrc`)兩兩不同且互不包含,違者建構以固定訊息拒絕且不建立任何資料夾(`src/chkPath.mjs` 之 `hasOverlap`,以 `path.resolve` 後之字面路徑經 `path.relative` 判定,不解析連結) | `test/unit-workFolders.test.mjs`:任兩鍵之相同、包含、被包含;不同寫法;前綴相同之並列夾與連結之合法設定照舊 | 已做 |
+| R-FSE-06 | 預設 `funAdd`、`funModify` 先於 `fdResultTemp`(`fdResult` 之外)下載與裁切,全部成功後才以改名替換 `fdResult/<主鍵值>`(`src/renewFolder.mjs`);下載、裁切、替換任一步失敗時既有內容逐位元組不變、該項 `failed`、暫存清除;成功後只剩新結果。跨磁碟或掛載點(`EXDEV`)改於目標旁之 `.tmp-` 暫存夾複製後替換;僅換上與移回皆失敗時舊內容保留於暫存夾 | `test/unit-renew.test.mjs`、`test/unit-fsError.test.mjs` | 已做 |
+| R-FSE-07 | 本庫以主鍵值組本機路徑之站點一律先判定名稱:字串化後須為單一名稱(非空、非 `.` 與 `..`、不含 `/`、反斜線與 NUL),Windows 另不得含冒號;尾端之點或空白與保留裝置名不另拒(`src/chkPath.mjs` 之 `isLocalEntry`,平台以參數注入、預設執行平台)。預設 `funRemove`、`funAdd`、`funModify` 組出之結果路徑另須嚴格位於 `fdResult` 內(`getFdItem`);不符者該項 `failed`(固定訊息,不回顯主鍵值),不動任何檔案。預設 `funDownload` 組 `fdDwAttime` 內之檔名前以同一口徑判定(`isItemName`),不符之項不寫任何檔而仍列入清單,由逐項函數判失敗,本輪不取消 | `test/unit-itemId.test.mjs` | 已做 |

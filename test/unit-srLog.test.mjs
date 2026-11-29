@@ -92,6 +92,10 @@ describe('srLog', function() {
         let fdResult = `./_srLog_${tag}_result`
         w.fsCleanFolder(fdResult)
 
+        //fdResultTemp
+        let fdResultTemp = `./_srLog_${tag}_resultTemp`
+        w.fsCleanFolder(fdResultTemp)
+
         //fdTaskCpActualSrc
         let fdTaskCpActualSrc = `./_srLog_${tag}_taskCpActualSrc`
         w.fsCleanFolder(fdTaskCpActualSrc)
@@ -188,6 +192,7 @@ describe('srLog', function() {
             fdDwAttime,
             fdDwCurrent,
             fdResult,
+            fdResultTemp,
             fdTaskCpActualSrc,
             fdTaskCpSrc,
             srLog,
@@ -212,6 +217,7 @@ describe('srLog', function() {
             w.fsDeleteFolder(fdDwAttime)
             w.fsDeleteFolder(fdDwCurrent)
             w.fsDeleteFolder(fdResult)
+            w.fsDeleteFolder(fdResultTemp)
             w.fsDeleteFolder(fdTaskCpActualSrc)
             w.fsDeleteFolder(fdTaskCpSrc)
 
