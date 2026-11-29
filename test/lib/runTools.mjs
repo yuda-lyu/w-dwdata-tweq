@@ -5,6 +5,7 @@ import fs from 'fs'
 import path from 'path'
 import util from 'util'
 import crypto from 'crypto'
+import { spawnSync } from 'child_process'
 import { mock } from 'node:test'
 import _ from 'lodash-es'
 import w from 'wsemi'
@@ -99,6 +100,39 @@ let mkJunction = (fdTarget, fp) => {
 }
 let addLink = (fp) => {
     links.push(fp)
+}
+
+
+//mkMountJunction, 建立掛載點型junction(指向\\?\Volume{GUID}\<fdTarget之路徑>, 僅Windows, 免系統管理員), lstat回報為資料夾而非符號連結; 非Windows或取不到磁碟區路徑者回傳false(由測試略過)
+//結束後由restoreAll以rmdirSync只移除連結本身(unlinkLink只處理符號連結, 故另行登記)
+let mkMountJunction = (fdTarget, fp) => {
+    if (process.platform !== 'win32') {
+        return false
+    }
+    let tar = path.resolve(fdTarget)
+    let root = path.parse(tar).root
+    let r = spawnSync('mountvol', [root, '/L'], { windowsHide: true, encoding: 'utf8', timeout: 10000 })
+    let vol = String(r.stdout || '').trim()
+    if (!vol.startsWith('\\\\?\\Volume{')) {
+        return false
+    }
+    fs.symlinkSync(`${vol}${tar.slice(root.length)}`, fp, 'junction')
+    addUndo(() => {
+        rmMountJunction(fp)
+    })
+    //前提: 本案例須為lstat判為資料夾而實際位於他處之項目, 否則測不到掛載點型之判定
+    let st = fs.lstatSync(fp)
+    assert.ok(st.isDirectory() && !st.isSymbolicLink() && !isPath(fs.realpathSync.native(fp), fp), '未建出掛載點型junction')
+    return true
+}
+
+
+//rmMountJunction, 僅移除掛載點型junction本身(非遞迴, 不存在或已改為含內容之實體資料夾者不動)
+let rmMountJunction = (fp) => {
+    try {
+        fs.rmdirSync(fp)
+    }
+    catch (err) {}
 }
 
 
@@ -375,6 +409,8 @@ export {
     restoreAll,
     cleanRoot,
     mkJunction,
+    mkMountJunction,
+    rmMountJunction,
     addLink,
     isPath,
     isUnder,

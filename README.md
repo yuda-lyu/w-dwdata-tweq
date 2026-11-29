@@ -96,6 +96,25 @@ ev.on('change', (msg) => {
 
 ## Breaking changes
 
+### Key values with characters Windows forbids fail per item, and `wsemi` 1.9.86 changes how some folders and task records are judged
+Applies to the release after 1.0.95 (with `wsemi` 1.9.86, `w-dwdata-builder` 1.1.49 and `w-data-scheduler` 1.0.80 or later).
+
+- **Key values on Windows**: the default `funDownload`, `funRemove`, `funAdd` and `funModify` now judge key values with `isFileName` of `wsemi`. On Windows a key value must also not contain `<`, `>`, `"`, `|`, `?`, `*` or a control character (U+0001 to U+001F). Such an item is handled like any other invalid key value: no file is written or removed with it, and `funRemove`, `funAdd` and `funModify` report it as failed; the round is not canceled.
+  - **Before**: the default `funDownload` could not write such a data file and the whole round was canceled; the default `funRemove` treated such an item as removed; the default `funAdd` and `funModify` failed only after downloading the pictures.
+  - Other platforms are unchanged. On Windows, trailing dots or spaces and reserved device names are still accepted.
+- **Windows junctions that point to a volume GUID path** (for example a folder on which a volume is mounted) are now treated as links:
+  - `fdResult/<id>` of this kind: the default `funAdd`, `funModify` and `funRemove` report the item as failed and leave the junction as it is. Before, `funAdd` and `funModify` replaced it with a real folder, and `funRemove` removed the junction.
+  - `fdDwAttime` of this kind: the default `funDownload` cancels every round (`failed to clean fdDwAttime`).
+  - `fdDwCurrent` of this kind: the default `funGetCurrent` cancels every round.
+  - `fdTagRemove` of this kind (used when `timeToleranceRemove` is greater than 0): `funRemove` still runs, but the removal tags are never released and an `error` event is logged in every round.
+- **Task state folders** (`fdTaskCpActualSrc`, `fdTaskCpSrc`): failures to read or write the task records are no longer ignored.
+  - When such a folder cannot be created or used, the factory function now fails (since `w-data-scheduler` 1.0.80): it rejects with `invalid fdTaskCpSrc: can not be created or used as a folder` or `invalid fdTaskCpActualSrc: can not be created or used as a folder`, nothing is downloaded, no event object is returned and `fdDwCurrent` is not changed. Before, the items were listed as successful and nothing was reported.
+  - A damaged record file (unreadable content, or not a JSON object) makes the affected items fail with `failed to update task state` until the file is repaired or removed. Before, such content other than `null` was treated as an empty record and overwritten.
+- The `Error` of a failed file operation has no `code` when `wsemi` reports the failure without a system error code, for example for a link whose target is gone.
+- **Migration**:
+  - Do not use a mounted-volume folder itself as `fdDwAttime`, `fdDwCurrent`, `fdTagRemove` or `fdResult/<id>`; use a real folder inside it.
+  - Make sure that the task state folders are usable folders and that their record files are intact, and handle the rejection of the factory function.
+
 ### The default functions report file operation errors, results are replaced only after success, work folders must not overlap, and the default `funDownload` empties `fdDwAttime`
 Applies to the release after 1.0.93.
 

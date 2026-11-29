@@ -4,7 +4,7 @@
 
 ## 1. wsemi 列舉函數之第 2 參數遷移(R-WS-01、R-WS-02)
 
-- 2026-11-26 完成。現行依賴(`package.json`):`wsemi` ^1.9.84、`w-dwdata-builder` ^1.1.47、`w-package-tools` ^1.1.32(devDependencies)。
+- 2026-11-26 完成。現行依賴(`package.json`):`wsemi` ^1.9.86、`w-dwdata-builder` ^1.1.49、`w-package-tools` ^1.1.32(devDependencies)。
 - 站點全集(`src` 僅 1 處,README 與根目錄範例無列舉呼叫):`src/WDwdataTweq.mjs:258` 預設 `funGetCurrent`:`fsTreeFolder(fdDwCurrent, { levelLimit: 1 })`,語意為只列第 1 層,與舊寫法(第 2 參數為數字 1)一致。
 - 測試:`test/unit-levelLimit.test.mjs` 為層數語意案;該站點改為省略第 2 參數或 `{ levelLimit: 2 }` 之變異皆使該案轉紅;修前版(舊寫法)對 wsemi 1.9.80 之既有測試為 13 綠、11 紅(`invalid opt: must be an object`)。
 - 已知缺口:該站點之消費端逐項讀取並 `JSON.parse`,未濾除資料夾項目,`fdDwCurrent` 第 1 層含子資料夾時預設 `funGetCurrent` 會因讀取資料夾(EISDIR)而失敗(與列舉層數無關,舊寫法亦然);正常流程下 `fdDwCurrent` 只含檔案。屬範圍外,未修。
@@ -17,10 +17,10 @@
 
 ## 3. 預設處理函數之檔案操作與下載資料夾(R-FSE-01～07)
 
-- 2026-11-29 完成 R-FSE-01～03、05～07,未提交、未發布(版本仍 1.0.93)。預設 `funAdd`、`funModify`、`funRemove`、`funDownload` 與 `downloadPics` 之檔案操作皆檢查回傳(`src/chkFsResult.mjs`);預設 `funRemove` 以 `lstat` 判定目標;預設 `funDownload` 寫檔前清空 `fdDwAttime`;預設 `funAdd`、`funModify` 先於新選項 `fdResultTemp`(預設 `./_resultTemp`)產出、成功後替換(`src/renewFolder.mjs`);主鍵值(含預設 `funDownload`:不合格之項不寫檔、逐項失敗、不取消本輪;Windows 另拒冒號)與工作資料夾重疊之檢查(`src/chkPath.mjs`)。行為改變載於 README〈Breaking changes〉首節。
-- 依賴(已安裝):`wsemi` 1.9.84、`w-dwdata-builder` 1.1.47、`w-data-scheduler` 1.0.78。
-- 測試:`npm test` 共 9 檔 100 案(檔案符號連結案於無建立權限時略過;含冒號主鍵值之 4 個行為案只於 Windows 執行);本節相關為 `unit-fsError`(25)、`unit-renew`(22)、`unit-itemId`(16)、`unit-workFolders`(5),共用工具 `test/lib/runTools.mjs`。
-- 未做:建構期建夾不檢查回傳(R-FSE-04,`fdTaskCp*` 兩處被占用時全程無聲),併第 725 項。
-- 未做:主鍵值名稱判定未涵蓋 Windows 不允許之其他檔名字元,含此類字元之主鍵值使預設 `funDownload` 寫檔失敗而取消本輪,併第 728 項(wsemi 共用之單一名稱判定)。
-- 已知界線:資料夾重疊檢查只比字面路徑,不解析連結;暫存資料夾於程序被中止或清除失敗時遺留,不影響後續(名稱唯一),不自動清除。
+- R-FSE-01～03、05～07 於 2026-11-29 完成(已提交);同日 R-FSE-07、R-FSE-08 之改用輪完成,未提交、未發布(版本仍 1.0.95)。預設 `funAdd`、`funModify`、`funRemove`、`funDownload` 與 `downloadPics` 之檔案操作皆檢查回傳(wsemi `chkFsResult`);預設 `funRemove` 與 `funAdd`、`funModify` 之目標以 `lstat` 判存在、`fsIsFolder` 判型別;預設 `funDownload` 寫檔前清空 `fdDwAttime`;預設 `funAdd`、`funModify` 先於選項 `fdResultTemp`(預設 `./_resultTemp`)產出、成功後替換(`src/renewFolder.mjs`);主鍵值(wsemi `isFileName`;不合格之項不寫檔、逐項失敗、不取消本輪;Windows 另拒冒號、禁用字元與控制字元)與工作資料夾重疊之檢查(`src/chkPath.mjs`,wsemi `isPathInside`)。行為改變載於 README〈Breaking changes〉首兩節。
+- 依賴(已安裝):`wsemi` 1.9.86、`w-dwdata-builder` 1.1.49、`w-data-scheduler` 1.0.80。
+- 測試:`npm test` 共 9 檔 115 案(Windows;檔案符號連結案於無建立權限時略過;僅 Windows 執行之案:含冒號主鍵值 4、禁用字元主鍵值 5、磁碟機相對路徑 1、掛載點型 junction 2);本節相關為 `unit-fsError`(32)、`unit-renew`(22)、`unit-itemId`(24)、`unit-workFolders`(5),共用工具 `test/lib/runTools.mjs`。
+- 部分:任務紀錄資料夾(`fdTaskCpActualSrc`、`fdTaskCpSrc`)不可用時工廠函數之 Promise 以固定訊息 reject(依賴行為);其餘工作資料夾建構期建夾仍不檢查回傳(R-FSE-04)。
+- 依賴行為(`wsemi` 1.9.86、`w-data-scheduler` 1.0.80,實測):指向磁碟區 GUID 路徑之 junction(如掛載磁碟區之資料夾)視為連結:作為 `fdDwAttime`、`fdDwCurrent` 時每輪取消,作為 `fdTagRemove`(使用刪除防抖)時 `funRemove` 照常執行而刪除 tag 不解除、每輪記 `error`;其內之實體子資料夾照常。以模擬之 junction 實測,未以實際掛載之磁碟區測。
+- 已知界線:資料夾重疊檢查只比字面路徑,不解析連結;暫存資料夾於程序被中止或清除失敗時遺留,不影響後續(名稱唯一),不自動清除;掛載點型 junction 之判定範圍依 `wsemi` `fsIsFolder` 之說明;工作資料夾路徑解析後仍含 NUL 字元者,重疊檢查不拒(任何檔案操作皆失敗)。
 - 升級影響:改版前已移出下載區間、其後以相同內容重新出現之項,結果缺漏不會自行補回(`fdDwCurrent` 仍含該項而判為無變更),刪除 `fdDwCurrent/<主鍵值>.json` 後下輪判新增。

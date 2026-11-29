@@ -2,17 +2,20 @@ import fs from 'fs'
 import path from 'path'
 import _ from 'lodash-es'
 import assert from 'assert'
+import WDwdataTweq from '../src/WDwdataTweq.mjs'
 import downloadPics from '../src/downloadPics.mjs'
 import fakeWebServer from './lib/fakeWebServer.mjs'
 import genEq, { eq114115, eq114116, eq114116m } from './lib/genEqs.mjs'
-import { treeOfPics, unlinkLink, addUndo, restoreAll, cleanRoot, mkJunction, addLink, isPath, mockFail, initFolders as initFoldersAt, mkOutside, readTree, seedCurrent, seedResult, funDownloadOf, run, runCapture, assertFixedErr, failedOf, evsItemFail, resOf, idsCalled, getRow, useCwa as useCwaAt } from './lib/runTools.mjs'
+import { dayStart, dayEnd, treeOfPics, unlinkLink, addUndo, restoreAll, cleanRoot, mkJunction, mkMountJunction, rmMountJunction, addLink, isPath, mockFail, initFolders as initFoldersAt, mkOutside, readTree, readHash, seedCurrent, seedResult, funDownloadOf, run, runCapture, assertFixedErr, failedOf, evsItemFail, resOf, idsCalled, getRow, useCwa as useCwaAt } from './lib/runTools.mjs'
 
 
 //規格(sgud/rule/rulebook.md第3節):
 //1. wsemi之檔案函數(fsCleanFolder、fsDeleteFolder、fsCreateFolder)失敗時回傳{ error }而不拋錯, 預設處理函數須檢查回傳, 有error即拋出固定訊息之錯誤(不帶路徑與原錯誤訊息, 原錯誤帶系統錯誤碼者帶出):
 //   逐項函數(預設funRemove、funAdd、funModify)拋錯: 該項列failed、不進fdDwCurrent, 下輪重試, 排除原因後成功
 //   階段函數(預設funDownload)拋錯: 取消本輪, 不逐項處理, fdDwCurrent維持前次內容
-//2. 預設funRemove: 目標不存在視為已刪除; 是資料夾則刪除; 存在而非實體資料夾(檔案、符號連結、junction)者列failed, 不跟隨連結刪除
+//2. 預設funRemove: 目標不存在視為已刪除; 是資料夾則刪除; 存在而非實體資料夾(檔案、符號連結、junction, 含掛載點型junction)者列failed, 不跟隨連結刪除; 預設funAdd與funModify遇此類目標亦列failed且不下載
+//   目標型別之查詢(含fsIsFolder之查詢)失敗者以固定訊息'failed to check result folder'列failed
+//   任務紀錄資料夾(fdTaskCpActualSrc、fdTaskCpSrc)無法使用時建構即以固定訊息reject, 不進行偵測(依賴之行為, w-data-scheduler 1.0.80起, R-FSE-04)
 //3. 預設funDownload於寫檔前清空fdDwAttime: 移出下載區間之項只判刪除一次, 其舊檔不留於fdDwCurrent; 下載失敗或無數據之輪不同步, fdDwCurrent維持前次內容
 //4. 預設funAdd與funModify先於fdResultTemp下載與裁切, 全部成功後才以改名替換fdResult/<主鍵值>(下載、裁切與替換之失敗案另見unit-renew.test.mjs)
 //各失敗原因以真實檔案系統狀況製造(目的位置被檔案或連結占用); 難以決定性製造者(建立、改名、清空、刪除、查詢或寫入被拒)以fs之替身對指定路徑拋出系統錯誤
@@ -108,6 +111,47 @@ describe('fsError', function() {
             let r2 = await run(fds, { funDownload: funDownloadOf(fds, eqA) })
             assert.strict.deepEqual(r2.res, resOf({ add: [idA] }))
             assert.strict.deepEqual(r2.result, treeOfPics(idA))
+        })
+
+        it('test fsError: 結果資料夾位置為掛載點型junction時, 該項列failed且不下載圖檔、不經連結寫入其目標, 移除連結後下輪成功', async function() {
+            let fds = initFolders('addMount')
+            let fdOut = getOutside('addMount')
+            let fp = `${fds.fdResult}/${idA}`
+            if (!mkMountJunction(fdOut, fp)) {
+                this.skip() //僅Windows可建掛載點型junction
+            }
+            let numReqs = srv.reqs.length
+
+            let r1 = await run(fds, { funDownload: funDownloadOf(fds, eqA) })
+            assert.strict.deepEqual(r1.res, resOf({ failed: failedOf('add', idA) }))
+            assert.strict.deepEqual(r1.evs, evsItemFail('add', idA, 'failed to create result folder'))
+            assert.strict.deepEqual(r1.current, {})
+            assert.strict.deepEqual(r1.result, [`${idA}/`, `${idA}/keep.txt`])
+            assert.strict.deepEqual(readTree(fdOut), ['keep.txt'])
+            assert.strict.deepEqual(isPath(fs.realpathSync.native(fp), fdOut), true, '連結仍指向原目標')
+            assert.strict.deepEqual(srv.reqs.length, numReqs, '不下載圖檔')
+
+            rmMountJunction(fp)
+            let r2 = await run(fds, { funDownload: funDownloadOf(fds, eqA) })
+            assert.strict.deepEqual(r2.res, resOf({ add: [idA] }))
+            assert.strict.deepEqual(r2.result, treeOfPics(idA))
+            assert.strict.deepEqual(readTree(fdOut), ['keep.txt'])
+        })
+
+        it('test fsError: 判定目標型別之查詢失敗時, 該項列failed且不下載, 錯誤為固定訊息帶code', async function() {
+            let fds = initFolders('addStatKind')
+            seedResult(fds, idA)
+            let n = 0
+            let m = mockFail('lstatSync', (p) => isPath(p, `${fds.fdResult}/${idA}`) && ++n === 2, 'EACCES', 1) //第1次為存在查詢, 第2次為型別判定
+            let numReqs = srv.reqs.length
+
+            let r1 = await runCapture(fds, { funDownload: funDownloadOf(fds, eqA) })
+            assert.strict.deepEqual(m.hit(), 1)
+            assert.strict.deepEqual(r1.res, resOf({ failed: failedOf('add', idA) }))
+            assert.strict.deepEqual(r1.evs, evsItemFail('add', idA, 'failed to check result folder'))
+            assertFixedErr(r1.errs, 'failed to check result folder', 'EACCES', idA)
+            assert.strict.deepEqual(r1.result, [`${idA}/`, `${idA}/old.txt`])
+            assert.strict.deepEqual(srv.reqs.length, numReqs, '不下載圖檔')
         })
 
         it('test fsError: 僅建立暫存資料夾失敗(一次性EPERM)時, 該項列failed, 錯誤帶code而不帶路徑與原訊息, 下輪成功', async function() {
@@ -328,6 +372,42 @@ describe('fsError', function() {
             assert.strict.deepEqual(readTree(fdOut), ['keep.txt'])
         })
 
+        it('test fsError: 目標位置為掛載點型junction時, 該項列failed, 連結與其目標內容皆保留, 移除連結後下輪成功', async function() {
+            let fds = initFolders('removeMount')
+            let fdOut = getOutside('removeMount')
+            let fp = `${fds.fdResult}/${idA}`
+            seedCurrent(fds, eqA, eqB)
+            if (!mkMountJunction(fdOut, fp)) {
+                this.skip() //僅Windows可建掛載點型junction
+            }
+
+            let r1 = await runRemove(fds, {}, true)
+            assertRemoveFail(r1, 'result folder is not a folder')
+            assertFixedErr(r1.errs, 'result folder is not a folder', undefined, idA)
+            assert.strict.deepEqual(r1.result, [`${idA}/`, `${idA}/keep.txt`])
+            assert.strict.deepEqual(readTree(fdOut), ['keep.txt'])
+            assert.strict.deepEqual(isPath(fs.realpathSync.native(fp), fdOut), true, '連結仍指向原目標')
+
+            rmMountJunction(fp)
+            let r2 = await runRemove(fds)
+            assertRemoveOk(r2)
+            assert.strict.deepEqual(readTree(fdOut), ['keep.txt'])
+        })
+
+        it('test fsError: 判定目標型別之查詢失敗時, 該項列failed且不刪除, 錯誤為固定訊息帶code', async function() {
+            let fds = initFolders('removeStatKind')
+            seedCurrent(fds, eqA, eqB)
+            seedResult(fds, idA)
+            let n = 0
+            let m = mockFail('lstatSync', (p) => isPath(p, `${fds.fdResult}/${idA}`) && ++n === 2, 'EACCES', 1) //第1次為存在查詢, 第2次為型別判定
+
+            let r1 = await runRemove(fds, {}, true)
+            assert.strict.deepEqual(m.hit(), 1)
+            assertRemoveFail(r1, 'failed to check result folder')
+            assertFixedErr(r1.errs, 'failed to check result folder', 'EACCES', idA)
+            assert.strict.deepEqual(r1.result, [`${idA}/`, `${idA}/old.txt`])
+        })
+
         it('test fsError: 目標位置為目標已不存在之連結時, 該項列failed且連結保留', async function() {
             let fds = initFolders('removeDangling')
             seedCurrent(fds, eqA, eqB)
@@ -411,6 +491,68 @@ describe('fsError', function() {
             assertRemoveOk(r1)
             assert.strict.deepEqual(r1.result, [])
             assert.strict.deepEqual(readTree(fdOut), ['keep.txt'])
+        })
+
+    })
+
+    describe('任務紀錄資料夾', function() {
+
+        //testOccupied, 任務紀錄資料夾key之位置被檔案占用: 建構回傳之Promise以固定訊息reject(不帶路徑), 不回傳事件物件、不呼叫任何處理函數、不紀錄任何事件, fdDwCurrent不變
+        let testOccupied = async(tag, key, opt = {}) => {
+            let fds = initFolders(tag)
+            seedCurrent(fds, eqA)
+            fs.rmSync(fds[key], { recursive: true })
+            fs.writeFileSync(fds[key], 'occupied', 'utf8')
+            let before = readHash(fds.fdDwCurrent)
+            let calls = []
+            let fun = (name) => {
+                return async() => {
+                    calls.push(name)
+                    return [eqB]
+                }
+            }
+            let logs = []
+            let funLog = (v) => {
+                logs.push(v)
+            }
+
+            let pm = WDwdataTweq(dayStart, dayEnd, {
+                ...fds,
+                useShowLog: false,
+                srLog: { info: funLog, warn: funLog, error: funLog },
+                funDownload: fun('funDownload'),
+                funGetCurrent: fun('funGetCurrent'),
+                funAdd: fun('funAdd'),
+                funModify: fun('funModify'),
+                funRemove: fun('funRemove'),
+                ...opt,
+            })
+            assert.ok(pm instanceof Promise, '建構不得同步拋錯')
+            let errs = []
+            let evs = []
+            await pm.then((ev) => evs.push(ev), (err) => errs.push(err))
+            await new Promise((resolve) => setTimeout(resolve, 100)) //否定斷言之觀察窗: 偵測流程若啟動, 於1ms後即紀錄start事件
+
+            assert.strict.deepEqual(evs, [], '不回傳事件物件')
+            let r = errs.map((err) => {
+                return { msg: err.message, cause: err.cause, keys: Object.keys(err).filter((k) => k !== 'code') }
+            })
+            assert.strict.deepEqual(r, [{ msg: `invalid ${key}: can not be created or used as a folder`, cause: undefined, keys: [] }])
+            assert.strict.deepEqual(calls, [])
+            assert.strict.deepEqual(logs, [])
+            assert.strict.deepEqual(readHash(fds.fdDwCurrent), before)
+        }
+
+        it('test fsError: fdTaskCpSrc位置被檔案占用時, 建構即以固定訊息reject, 不呼叫任何處理函數、不紀錄事件, fdDwCurrent不變', async function() {
+            await testOccupied('taskCpSrc', 'fdTaskCpSrc')
+        })
+
+        it('test fsError: fdTaskCpActualSrc位置被檔案占用時, 建構即以固定訊息reject, 不呼叫任何處理函數、不紀錄事件, fdDwCurrent不變', async function() {
+            await testOccupied('taskCpActualSrc', 'fdTaskCpActualSrc')
+        })
+
+        it('test fsError: 使用刪除防抖而任務紀錄資料夾位置被檔案占用時, 同樣建構即reject, 不呼叫任何處理函數、不紀錄事件, fdDwCurrent不變', async function() {
+            await testOccupied('taskCpTol', 'fdTaskCpSrc', { timeToleranceRemove: 1000 })
         })
 
     })

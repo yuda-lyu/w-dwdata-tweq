@@ -6,7 +6,7 @@ import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsCopyFolder from 'wsemi/src/fsCopyFolder.mjs'
 import fsDeleteFolder from 'wsemi/src/fsDeleteFolder.mjs'
 import fsRenameFolder from 'wsemi/src/fsRenameFolder.mjs'
-import chkFsResult from './chkFsResult.mjs'
+import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 
 
 //makeFolder, 資料夾不存在時建立(含上層), 已為資料夾(含指向資料夾之連結)者視為成功
@@ -34,11 +34,12 @@ let makeTempFolder = (fdParent, prefix, msg) => {
 }
 
 
-//chkTarget, 目標須為實體資料夾或不存在, 為檔案或連結者不替換亦不跟隨連結
+//chkTarget, 目標須為實體資料夾(fsIsFolder判定)或不存在(lstat判定), 為檔案或連結(含掛載點型junction)者不替換亦不跟隨連結
 let chkTarget = (fd) => {
-    let st = null
+    let isFolder = false
     try {
-        st = fs.lstatSync(fd)
+        fs.lstatSync(fd)
+        isFolder = fsIsFolder(fd)
     }
     catch (err) {
         if (err.code === 'ENOENT' || err.code === 'ENOTDIR') {
@@ -46,7 +47,7 @@ let chkTarget = (fd) => {
         }
         chkFsResult({ error: err }, 'failed to check result folder')
     }
-    if (!st.isDirectory()) {
+    if (!isFolder) {
         throw new Error('failed to create result folder')
     }
 }
