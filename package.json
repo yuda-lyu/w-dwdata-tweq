@@ -1,11 +1,11 @@
 {
   "name": "w-dwdata-tweq",
-  "version": "1.0.102",
+  "version": "1.0.103",
   "main": "dist/w-dwdata-tweq.umd.js",
   "dependencies": {
     "sharp": "^0.35.5",
-    "w-dwdata-builder": "^1.1.55",
-    "wsemi": "^1.9.93"
+    "w-dwdata-builder": "^1.1.56",
+    "wsemi": "^1.9.94"
   },
   "devDependencies": {
     "w-package-tools": "^1.1.33"
