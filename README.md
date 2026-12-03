@@ -96,6 +96,18 @@ ev.on('change', (msg) => {
 
 ## Breaking changes
 
+### The `time` of downloaded items is Taiwan time (+08:00) on every host, and the CWA origin time is read strictly
+Applies to the release after 1.0.104 (with `wsemi` 1.9.97 or later).
+
+- **Before**: the default `funDownload` read the CWA origin time (Taiwan time) as the local time of the host, so `time` carried the offset of the host (`+00:00` on a UTC host, 8 hours off), and on a host with daylight saving time a time inside the skipped period was moved forward by the length of the jump (`timeTag` too). The time was read leniently: a date that does not exist rolled over (`2025-02-30` became `2025-03-02`), years 0000 to 0099 became 1900 to 1999, and an unreadable time gave `'Invalid Date'` in `time`, `timeTag` and the picture URLs.
+- **After**: `time` is `YYYY-MM-DDTHH:mm:ss+08:00` and does not depend on the host time zone. The CWA time must be `YYYY-MM-DD HH:mm:ss` (a `T` separator and surrounding spaces are also accepted) and must exist in the calendar. Otherwise `time`, `timeTag` and `id` are `''` and the year and month parts of the picture URLs are empty.
+  - With the default `keyId` (`'id'`), or another `keyId` taken from the time (`time`, `timeTag`), one such item cancels the whole round at the comparison stage, as an unreadable time did before (behavior of `w-data-scheduler`): `funAdd`, `funModify` and `funRemove` are not called and `fdDwCurrent` is not changed (`fdDwAttime` is rebuilt as usual, and the removal debounce still releases its expired tags). This repeats until the download no longer contains the item.
+  - With a `keyId` that is not taken from the time (such as `tag`), the item is processed with empty time fields and picture URLs without year and month, so the default `funAdd` and `funModify` are expected to report it as failed.
+  - Slash dates, fields without leading zeros, fractional seconds, a time zone suffix, date-only strings and numbers were accepted before and are not now.
+- **Upgrade impact**: an item that is still in the download range and whose stored `time` differs from the new text, mostly because it ends with an offset other than `+08:00`, is processed by `funModify` (an item that fails is retried in the next round).
+  - On a UTC host this is every item.
+  - On an `Asia/Taipei` host only items of 1937-10 to 1945-09 and of the daylight saving summers of 1946 to 1961, 1974, 1975 and 1979 are affected (previously `+09:00`).
+
 ### Key values with characters Windows forbids fail per item, and `wsemi` 1.9.86 changes how some folders and task records are judged
 Applies to the release after 1.0.95 (with `wsemi` 1.9.86, `w-dwdata-builder` 1.1.49 and `w-data-scheduler` 1.0.80 or later).
 

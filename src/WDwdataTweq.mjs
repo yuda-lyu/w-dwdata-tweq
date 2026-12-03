@@ -28,11 +28,13 @@ import renewFolder from './renewFolder.mjs'
  *
  * 因各檔案小，真實數據直接視為hash數據做差異比對
  *
+ * 預設funDownload所得各項數據之time為'YYYY-MM-DDTHH:mm:ss+08:00'(臺灣時間，不受執行環境之時區影響)，timeTag為'YYYYMMDDHHmmss'；氣象署端之地震時間非'YYYY-MM-DD HH:mm:ss'(亦收以'T'分隔與前後空白)或日期時間不存在者，該項之time、timeTag與id為空字串。主鍵值取自地震時間者(預設id，或time、timeTag)，任一項主鍵值為空字串即於比對階段取消本輪(w-data-scheduler之行為)：不呼叫funAdd、funModify與funRemove，不更新fdDwCurrent；主鍵值非取自地震時間者(如tag)該項照常處理，時間欄位為空、圖檔網址缺年月
+ *
  * 執行階段最新數據放置於fdDwAttime，結束前只把本輪處理成功之項更新至fdDwCurrent(全部成功時為完全同步；處理失敗或未處理之項維持前次內容、下輪重試；本輪取消時不更新)，見w-dwdata-builder
  *
  * 預設之funDownload、funRemove、funAdd與funModify，其資料夾之建立、清空、複製、改名、刪除與查詢失敗時拋出固定訊息之錯誤(不帶路徑與原錯誤訊息，原錯誤帶系統錯誤碼者另設於code)：funRemove、funAdd、funModify失敗者該項列為失敗、下輪重試；funDownload失敗者取消本輪
  *
- * 預設之funDownload、funRemove、funAdd與funModify，其主鍵值字串化後須為單一名稱(以wsemi之isFileName判定：非空、非'.'與'..'、不含'/'、反斜線與NUL，Windows另不得含冒號、'<'、'>'、'"'、'|'、'?'、'*'與控制字元)，不符者不以其寫入或刪除任何檔案：funDownload不寫該項數據檔但仍列入清單，由funRemove、funAdd、funModify將該項列為失敗(本輪不取消)
+ * 預設之funDownload、funRemove、funAdd與funModify，其主鍵值字串化後須為單一名稱(以wsemi之isFileName判定：非空、非'.'與'..'、不含'/'、反斜線與NUL，Windows另不得含冒號、'<'、'>'、'"'、'|'、'?'、'*'與控制字元)，不符者不以其寫入或刪除任何檔案：funDownload不寫該項數據檔但仍列入清單，由funRemove、funAdd、funModify將該項列為失敗(本輪不取消)；空字串主鍵值例外，於比對階段即取消本輪(w-data-scheduler之行為)
  *
  * 各工作資料夾(fdTagRemove、fdDwAttime、fdDwCurrent、fdResult、fdResultTemp、fdTaskCpActualSrc、fdTaskCpSrc)須兩兩不同且互不包含，違者拒絕(reject)且不建立任何資料夾；以path.resolve後之字面路徑判定，不解析連結
  *

@@ -36,5 +36,19 @@
 | R-FSE-04 | 建構期建夾(`fdDwAttime`、`fdDwCurrent`、`fdResult`、`fdResultTemp`、`fdTaskCpActualSrc`、`fdTaskCpSrc`)未檢查回傳 | 實跑(各位置被檔案占用):`fdDwAttime`、`fdDwCurrent`、`fdResult` 於其後之階段顯現失敗(取消本輪或逐項失敗),`fdResultTemp` 於預設 `funAdd`、`funModify` 逐項失敗;`fdTaskCpActualSrc`、`fdTaskCpSrc` 由依賴於建構期拒絕(`w-data-scheduler` 1.0.80 起,經 `w-dwdata-builder` 1.1.49 起):本庫工廠函數回傳之 Promise 以固定訊息 `invalid <鍵名>: can not be created or used as a folder` reject,不帶路徑,不進行偵測、不呼叫任何處理函數、不紀錄事件、`fdDwCurrent` 不變(建構期之建夾仍先執行);本庫不包裝此錯誤。`test/unit-fsError.test.mjs` 之「任務紀錄資料夾」 | 部分:任務紀錄兩夾由依賴拒絕;其餘各夾建構期仍不檢查 |
 | R-FSE-05 | 各工作資料夾(`fdTagRemove`、`fdDwAttime`、`fdDwCurrent`、`fdResult`、`fdResultTemp`、`fdTaskCpActualSrc`、`fdTaskCpSrc`)兩兩不同且互不包含,違者建構以固定訊息拒絕且不建立任何資料夾(`src/chkPath.mjs` 之 `hasOverlap`:`path.resolve` 後之字面路徑,相同以 `path.relative` 判定、包含以 wsemi `isPathInside` 判定,不解析連結) | `test/unit-workFolders.test.mjs`:任兩鍵之相同、包含、被包含;不同寫法;前綴相同之並列夾與連結之合法設定照舊。`test/unit-itemId.test.mjs` 之 `hasOverlap` 表列案 | 已做 |
 | R-FSE-06 | 預設 `funAdd`、`funModify` 先於 `fdResultTemp`(`fdResult` 之外)下載與裁切,全部成功後才以改名替換 `fdResult/<主鍵值>`(`src/renewFolder.mjs`);下載、裁切、替換任一步失敗時既有內容逐位元組不變、該項 `failed`、暫存清除;成功後只剩新結果。跨磁碟或掛載點(`EXDEV`)改於目標旁之 `.tmp-` 暫存夾複製後替換;僅換上與移回皆失敗時舊內容保留於暫存夾 | `test/unit-renew.test.mjs`、`test/unit-fsError.test.mjs` | 已做 |
-| R-FSE-07 | 本庫以主鍵值組本機路徑之站點一律先判定名稱:字串化後以 wsemi `isFileName` 判定為單一名稱(非空、非 `.` 與 `..`、不含 `/`、反斜線與 NUL;Windows 另不得含冒號、`<` `>` `"` `\|` `?` `*` 與控制字元 U+0001～U+001F);尾端之點或空白與保留裝置名不另拒(不啟用 `win32Strict`);平台以參數注入、未給時取執行平台。預設 `funRemove`、`funAdd`、`funModify` 組出之結果路徑另須嚴格位於 `fdResult` 內(`getFdItem`,wsemi `isPathInside`);不符者該項 `failed`(固定訊息,不回顯主鍵值),不動任何檔案。預設 `funDownload` 組 `fdDwAttime` 內之檔名前以同一口徑判定(`isItemName`),不符之項不寫任何檔而仍列入清單,由逐項函數判失敗,本輪不取消 | `test/unit-itemId.test.mjs`(Windows 禁用字元之行為案僅 Windows 執行;平台規則之表列案各平台皆跑) | 已做 |
+| R-FSE-07 | 本庫以主鍵值組本機路徑之站點一律先判定名稱:字串化後以 wsemi `isFileName` 判定為單一名稱(非空、非 `.` 與 `..`、不含 `/`、反斜線與 NUL;Windows 另不得含冒號、`<` `>` `"` `\|` `?` `*` 與控制字元 U+0001～U+001F);尾端之點或空白與保留裝置名不另拒(不啟用 `win32Strict`);平台以參數注入、未給時取執行平台。預設 `funRemove`、`funAdd`、`funModify` 組出之結果路徑另須嚴格位於 `fdResult` 內(`getFdItem`,wsemi `isPathInside`);不符者該項 `failed`(固定訊息,不回顯主鍵值),不動任何檔案。預設 `funDownload` 組 `fdDwAttime` 內之檔名前以同一口徑判定(`isItemName`),不符之項不寫任何檔而仍列入清單,由逐項函數判失敗,本輪不取消。**空字串主鍵值例外**:比對階段(wsemi `ltdtDiffByKey` 要求非空字串)即取消整輪,不呼叫任何處理函數(見 R-TIME-02) | `test/unit-itemId.test.mjs`(Windows 禁用字元之行為案僅 Windows 執行;平台規則之表列案各平台皆跑) | 已做 |
 | R-FSE-08 | 名稱、路徑包含、檔案結果檢查與資料夾型別之判定一律用 wsemi 之 `isFileName`、`isPathInside`、`chkFsResult`、`fsIsFolder`,不自寫複本;`fsIsFolder` 之外之 `lstat` 只用於判定目標存在與否。依賴 `wsemi` ≥ 1.9.86 | 盤點指令:`git grep -nE "isDirectory\(\|isSymbolicLink\(\|path\.relative\(" -- src` 僅 `src/chkPath.mjs` 之 `isSame`(路徑相同,wsemi 無對應函數);`package.json` 之版本範圍 | 已做 |
+
+## 4. 地震時間之判讀(`src/parseData.mjs`)
+
+> 需求出處:使用者 2026-12-03 裁示(日期處理優先用 wsemi 之日期函數、不自寫曆法運算;`dayjs` 由 wsemi 統一提供,自有套件不另宣告);原寫法以主機本機時間解析氣象署之臺灣時間。
+
+| 條號 | 規則 | 判準 / 對應測試 | 狀態 |
+|---|---|---|---|
+| R-TIME-01 | 氣象署之地震時間為臺灣時間,一律固定 `+08:00`,**不經主機時區解析**:`timeRec` 為字串者去前後空白、空格換 `T` 後以 wsemi `time2day` 判定(只收 `YYYY-MM-DD HH:mm:ss` 或以 `T` 分隔,年 0000～9999,日期時間須存在);有效者 `time` = 該字串加 `+08:00`,`timeTag`、年、年月由同一字串取得(民國年 = 年 − 1911 不變);`timeRec` 照原值輸出 | `test/unit-parseData.test.mjs`:有效與無效各案;子行程以 `TZ` 設 6 個時區(含 UTC、`America/New_York`、半小時與 45 分鐘偏移、`Pacific/Apia`)結果逐欄相同,並以偏移分鐘確認 `TZ` 確實生效 | 已做 |
+| R-TIME-02 | 無效者 `time`、`timeTag`、`id` 與各網址之年、年月為 `''`。主鍵值取自地震時間者(預設 `id`,或 `time`、`timeTag`)任一項為空即於比對階段取消整輪:不呼叫 `funAdd`、`funModify`、`funRemove`,不更新 `fdDwCurrent`(`fdDwAttime` 照常重建,刪除防抖之補掃照常);主鍵值非取自時間者(如 `tag`)該項照常進入處理函數 | 同檔之「比對階段取消」兩案(部分項目、全部項目)與「keyId 為 tag」案 | 已做 |
+| R-TIME-03 | 日期處理用 wsemi 之函數;本庫 `src` 不 `import` `dayjs`、不以 `new Date` 解析時間字串,`package.json` 不宣告 `dayjs` | 盤點指令:`git grep -nE "dayjs'\|new Date\(\|Date\.UTC\|Date\.parse" -- src` 無結果 | 已做 |
+
+## 5. 改動範圍與所跑之測試
+
+本庫無瀏覽器 e2e;`test/` 皆為非瀏覽器測試,任何改動一律 `npm test` 全跑(約 1～2 分鐘)。

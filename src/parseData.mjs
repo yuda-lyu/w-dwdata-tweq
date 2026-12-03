@@ -1,9 +1,10 @@
 import get from 'lodash-es/get.js'
 import map from 'lodash-es/map.js'
 import trim from 'lodash-es/trim.js'
+import isestr from 'wsemi/src/isestr.mjs'
 import isnum from 'wsemi/src/isnum.mjs'
 import cint from 'wsemi/src/cint.mjs'
-import ot from 'dayjs'
+import time2day from 'wsemi/src/time2day.mjs'
 
 
 let parseData = (o) => {
@@ -59,15 +60,18 @@ let parseData = (o) => {
 
         number = trim(number)
 
-        let t = ot(timeRec, 'YYYY-MM-DD HH-mm:ss')
+        //氣象署之地震時間'YYYY-MM-DD HH:mm:ss'為臺灣時間(UTC+8), 轉為'YYYY-MM-DDTHH:mm:ss'後僅作字串運算, 不經主機時區解析, 故結果不受執行環境之時區影響
+        let wall = isestr(timeRec) ? trim(timeRec).replace(' ', 'T') : ''
 
-        let time = t.format('YYYY-MM-DDTHH:mm:ssZ') //轉UTC時間
+        let day = time2day(wall) //'YYYY-MM-DD', 非此格式或日期時間不存在者回'', 以下各時間欄位亦為''
 
-        let timeTag = t.format('YYYYMMDDHHmmss')
+        let time = day ? `${wall}+08:00` : '' //含時區之地震時間
 
-        let timeY = t.format('YYYY')
+        let timeTag = day ? wall.replace(/[-T:]/g, '') : '' //'YYYYMMDDHHmmss'
 
-        let timeYM = t.format('YYYYMM')
+        let timeY = day.slice(0, 4)
+
+        let timeYM = day.slice(0, 7).replace('-', '')
 
         //地震id
         let id = ''
@@ -120,7 +124,7 @@ let parseData = (o) => {
             id, //地震id
             tag, //地震戳記
             number, //當年地震編號
-            time, //地震UTC時間
+            time, //地震時間(含時區+08:00)
             timeRec, //地震顯示時間
             timeTag, //地震戳記時間
             ml, //芮式規模
