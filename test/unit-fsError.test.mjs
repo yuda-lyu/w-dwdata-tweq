@@ -6,7 +6,7 @@ import WDwdataTweq from '../src/WDwdataTweq.mjs'
 import downloadPics from '../src/downloadPics.mjs'
 import fakeWebServer from './lib/fakeWebServer.mjs'
 import genEq, { eq114115, eq114116, eq114116m } from './lib/genEqs.mjs'
-import { dayStart, dayEnd, treeOfPics, unlinkLink, addUndo, restoreAll, cleanRoot, mkJunction, mkMountJunction, rmMountJunction, addLink, isPath, mockFail, initFolders as initFoldersAt, mkOutside, readTree, readHash, seedCurrent, seedResult, funDownloadOf, run, runCapture, assertFixedErr, failedOf, evsItemFail, resOf, idsCalled, getRow, useCwa as useCwaAt } from './lib/runTools.mjs'
+import { dayStart, dayEnd, treeOfPics, unlinkLink, addUndo, restoreAll, cleanRoot, mkJunction, mkMountJunction, rmMountJunction, addLink, isPath, mockFail, mockFailReal, beforeCall, initFolders as initFoldersAt, mkOutside, readTree, readHash, seedCurrent, seedResult, funDownloadOf, run, runCapture, assertFixedErr, failedOf, evsItemFail, resOf, idsCalled, getRow, useCwa as useCwaAt } from './lib/runTools.mjs'
 
 
 //規格(sgud/rule/rulebook.md第3節):
@@ -14,7 +14,7 @@ import { dayStart, dayEnd, treeOfPics, unlinkLink, addUndo, restoreAll, cleanRoo
 //   逐項函數(預設funRemove、funAdd、funModify)拋錯: 該項列failed、不進fdDwCurrent, 下輪重試, 排除原因後成功
 //   階段函數(預設funDownload)拋錯: 取消本輪, 不逐項處理, fdDwCurrent維持前次內容
 //2. 預設funRemove: 目標不存在視為已刪除; 是資料夾則刪除; 存在而非實體資料夾(檔案、符號連結、junction, 含掛載點型junction)者列failed, 不跟隨連結刪除; 預設funAdd與funModify遇此類目標亦列failed且不下載
-//   目標型別之查詢(含fsIsFolder之查詢)失敗者以固定訊息'failed to check result folder'列failed
+//   目標型別之查詢(lstat與核對實際位置)失敗者以固定訊息'failed to check result folder'列failed, 不論stat是否可取得; 查詢之間目標已消失者視為不存在
 //   任務紀錄資料夾(fdTaskCpActualSrc、fdTaskCpSrc)無法使用時建構即以固定訊息reject, 不進行偵測(依賴之行為, w-data-scheduler 1.0.80起, R-FSE-04)
 //3. 預設funDownload於寫檔前清空fdDwAttime: 移出下載區間之項只判刪除一次, 其舊檔不留於fdDwCurrent; 下載失敗或無數據之輪不同步, fdDwCurrent維持前次內容
 //4. 預設funAdd與funModify先於fdResultTemp下載與裁切, 全部成功後才以改名替換fdResult/<主鍵值>(下載、裁切與替換之失敗案另見unit-renew.test.mjs)
@@ -151,6 +151,39 @@ describe('fsError', function() {
             assert.strict.deepEqual(r1.evs, evsItemFail('add', idA, 'failed to check result folder'))
             assertFixedErr(r1.errs, 'failed to check result folder', 'EACCES', idA)
             assert.strict.deepEqual(r1.result, [`${idA}/`, `${idA}/old.txt`])
+            assert.strict.deepEqual(srv.reqs.length, numReqs, '不下載圖檔')
+        })
+
+        it('test fsError: 判定目標型別時lstat與stat皆被拒, 該項列failed且不下載, 錯誤為固定訊息帶code', async function() {
+            let fds = initFolders('addStatBoth')
+            seedResult(fds, idA)
+            let fd = `${fds.fdResult}/${idA}`
+            let n = 0
+            let m = mockFail('lstatSync', (p) => isPath(p, fd) && ++n === 2, 'EACCES', 1) //第1次為存在查詢, 第2次為型別判定
+            mockFail('statSync', fd, 'EACCES')
+            let numReqs = srv.reqs.length
+
+            let r1 = await runCapture(fds, { funDownload: funDownloadOf(fds, eqA) })
+            assert.strict.deepEqual(m.hit(), 1)
+            assert.strict.deepEqual(r1.res, resOf({ failed: failedOf('add', idA) }))
+            assert.strict.deepEqual(r1.evs, evsItemFail('add', idA, 'failed to check result folder'))
+            assertFixedErr(r1.errs, 'failed to check result folder', 'EACCES', idA)
+            assert.strict.deepEqual(r1.result, [`${idA}/`, `${idA}/old.txt`])
+            assert.strict.deepEqual(srv.reqs.length, numReqs, '不下載圖檔')
+        })
+
+        it('test fsError: 目標為指向同層他資料夾之掛載點型junction時, 該項列failed且不下載圖檔、不經連結寫入其目標', async function() {
+            let fds = initFolders('addMountSibling')
+            let fdSib = mkOutside(`${fds.fdResult}/sibling`)
+            if (!mkMountJunction(fdSib, `${fds.fdResult}/${idA}`)) {
+                this.skip() //僅Windows可建掛載點型junction
+            }
+            let numReqs = srv.reqs.length
+
+            let r1 = await run(fds, { funDownload: funDownloadOf(fds, eqA) })
+            assert.strict.deepEqual(r1.res, resOf({ failed: failedOf('add', idA) }))
+            assert.strict.deepEqual(r1.evs, evsItemFail('add', idA, 'failed to create result folder'))
+            assert.strict.deepEqual(readTree(fdSib), ['keep.txt'])
             assert.strict.deepEqual(srv.reqs.length, numReqs, '不下載圖檔')
         })
 
@@ -406,6 +439,78 @@ describe('fsError', function() {
             assertRemoveFail(r1, 'failed to check result folder')
             assertFixedErr(r1.errs, 'failed to check result folder', 'EACCES', idA)
             assert.strict.deepEqual(r1.result, [`${idA}/`, `${idA}/old.txt`])
+        })
+
+        it('test fsError: 判定目標型別時lstat與stat皆被拒, 該項列failed且不刪除, 錯誤為固定訊息帶code', async function() {
+            let fds = initFolders('removeStatBoth')
+            seedCurrent(fds, eqA, eqB)
+            seedResult(fds, idA)
+            let fd = `${fds.fdResult}/${idA}`
+            let n = 0
+            let m = mockFail('lstatSync', (p) => isPath(p, fd) && ++n === 2, 'EACCES', 1) //第1次為存在查詢, 第2次為型別判定
+            mockFail('statSync', fd, 'EACCES')
+
+            let r1 = await runRemove(fds, {}, true)
+            assert.strict.deepEqual(m.hit(), 1)
+            assertRemoveFail(r1, 'failed to check result folder')
+            assertFixedErr(r1.errs, 'failed to check result folder', 'EACCES', idA)
+            assert.strict.deepEqual(r1.result, [`${idA}/`, `${idA}/old.txt`])
+        })
+
+        it('test fsError: 兩次查詢之間目標已被他方移除時, 視為已刪除', async function() {
+            let fds = initFolders('removeVanish')
+            seedCurrent(fds, eqA, eqB)
+            seedResult(fds, idA)
+            let fd = `${fds.fdResult}/${idA}`
+            let n = 0
+            beforeCall(fs, 'lstatSync', (p) => {
+                if (isPath(p, fd) && ++n === 2) {
+                    fs.rmSync(fd, { recursive: true }) //第2次查詢前真的移除, 該次查詢取得真實之ENOENT
+                }
+            })
+
+            let r1 = await runRemove(fds)
+            assert.ok(n >= 2, '移除須實際發生')
+            assertRemoveOk(r1)
+            assert.strict.deepEqual(r1.result, [])
+        })
+
+        it('test fsError: 核對目標實際位置失敗時, 該項列failed且不刪除, 錯誤為固定訊息帶code', async function() {
+            let fds = initFolders('removeReal')
+            seedCurrent(fds, eqA, eqB)
+            seedResult(fds, idA)
+            let m = mockFailReal(`${fds.fdResult}/${idA}`, 'EACCES')
+
+            let r1 = await runRemove(fds, {}, true)
+            assert.strict.deepEqual(m.hit(), 1)
+            assertRemoveFail(r1, 'failed to check result folder')
+            assertFixedErr(r1.errs, 'failed to check result folder', 'EACCES', idA)
+            assert.strict.deepEqual(r1.result, [`${idA}/`, `${idA}/old.txt`])
+        })
+
+        it('test fsError: 核對目標實際位置回不存在而目標仍在時, 判為非實體資料夾, 不視為已刪除', async function() {
+            let fds = initFolders('removeRealMissing')
+            seedCurrent(fds, eqA, eqB)
+            seedResult(fds, idA)
+            let m = mockFailReal(`${fds.fdResult}/${idA}`, 'ENOENT')
+
+            let r1 = await runRemove(fds, {}, true)
+            assert.strict.deepEqual(m.hit(), 1)
+            assertRemoveFail(r1, 'result folder is not a folder')
+            assert.strict.deepEqual(r1.result, [`${idA}/`, `${idA}/old.txt`])
+        })
+
+        it('test fsError: 目標為指向同層他資料夾之掛載點型junction時, 該項列failed, 連結與其目標內容皆保留', async function() {
+            let fds = initFolders('removeMountSibling')
+            let fdSib = mkOutside(`${fds.fdResult}/sibling`)
+            seedCurrent(fds, eqA, eqB)
+            if (!mkMountJunction(fdSib, `${fds.fdResult}/${idA}`)) {
+                this.skip() //僅Windows可建掛載點型junction
+            }
+
+            let r1 = await runRemove(fds)
+            assertRemoveFail(r1, 'result folder is not a folder')
+            assert.strict.deepEqual(readTree(fdSib), ['keep.txt'])
         })
 
         it('test fsError: 目標位置為目標已不存在之連結時, 該項列failed且連結保留', async function() {

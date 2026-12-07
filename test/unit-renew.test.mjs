@@ -1,9 +1,10 @@
 import fs from 'fs'
+import path from 'path'
 import _ from 'lodash-es'
 import assert from 'assert'
 import fakeWebServer from './lib/fakeWebServer.mjs'
 import genEq, { eq114115, eq114116, eq114116m } from './lib/genEqs.mjs'
-import { treeOfPics, addUndo, restoreAll, cleanRoot, mkJunction, isPath, isUnder, mockFail, initFolders, mkOutside, readTree, readHash, seedCurrent, funDownloadOf, run, runCapture, assertFixedErr, failedOf, evsItemFail, resOf } from './lib/runTools.mjs'
+import { treeOfPics, addUndo, restoreAll, cleanRoot, mkJunction, isPath, isUnder, mockFail, mockRealAs, beforeCall, initFolders, mkOutside, readTree, readHash, seedCurrent, funDownloadOf, run, runCapture, assertFixedErr, failedOf, evsItemFail, resOf } from './lib/runTools.mjs'
 
 
 //規格(sgud/rule/rulebook.md第3節R-FSE-06):
@@ -11,6 +12,7 @@ import { treeOfPics, addUndo, restoreAll, cleanRoot, mkJunction, isPath, isUnder
 //2. 目標為檔案或連結、fdResult或fdResultTemp無法建立時, 不下載即失敗
 //3. fdResultTemp與fdResult跨磁碟(改名回EXDEV)時改於fd旁複製後替換, 失敗時同樣保留舊結果; 移回舊結果亦失敗時舊結果保留於暫存資料夾
 //4. fdResult與fdResultTemp本身為連結之既有合法設定照常
+//5. (R-FSE-09)結果資料夾位置分不存在、實體資料夾、非實體資料夾與判不出四態, 判不出者不建立亦不改名
 //改名等以fs之替身對指定路徑拋出系統錯誤; 下載與裁切失敗以假伺服器製造; 不連外部網站
 describe('renew', function() {
 
@@ -297,6 +299,98 @@ describe('renew', function() {
         //oldOnly, 舊結果資料夾內之內容
         let oldOnly = (c) => c.before.filter((v) => v.startsWith(`${name}/`) && v !== `${name}/`).map((v) => v.slice(name.length + 1))
 
+        //callDenied, 產出新內容後(目標已通過下載前之檢查)先執行funChange, 再令fd之查詢被拒(denyStat為true時stat亦被拒), 回傳錯誤與以fd為任一端之改名呼叫次數
+        let callDenied = async(c, denyStat, funChange = () => {}) => {
+            let numRename = 0
+            let ms = []
+            let err = null
+            try {
+                await renewFolder(c.fd, c.fdTemp, async(fdNew) => {
+                    await funBuild(fdNew)
+                    funChange()
+                    ms.push(mockFail('renameSync', (a, b) => {
+                        if (isPath(a, c.fd) || isPath(b, c.fd)) {
+                            numRename++
+                        }
+                        return false //只計數, 不令改名失敗
+                    }, 'EPERM'))
+                    ms.push(mockFail('lstatSync', c.fd, 'EACCES'))
+                    if (denyStat) {
+                        ms.push(mockFail('statSync', c.fd, 'EACCES'))
+                    }
+                })
+            }
+            catch (e) {
+                err = e
+            }
+            _.each(ms.reverse(), (m) => m.restore())
+            return { err, numRename }
+        }
+
+        //toFile, 以檔案取代目標資料夾
+        let toFile = (c) => () => {
+            fs.rmSync(c.fd, { recursive: true, force: true })
+            fs.writeFileSync(c.fd, 'occupied', 'utf8')
+        }
+
+        it('test renew: 替換前查詢目標時lstat被拒(stat可取得)時, 拋查詢失敗帶code且不改名, 舊內容不變', async function() {
+            let c = init('swapDeniedLstat')
+            let r = await callDenied(c, false)
+            assert.strict.deepEqual(r.numRename, 0)
+            assertKeepOld(c, r.err, 'failed to check result folder', 'EACCES')
+        })
+
+        it('test renew: 替換前查詢目標時lstat與stat皆被拒時, 拋查詢失敗帶code且不改名, 舊內容不變', async function() {
+            let c = init('swapDeniedBoth')
+            let r = await callDenied(c, true)
+            assert.strict.deepEqual(r.numRename, 0)
+            assertKeepOld(c, r.err, 'failed to check result folder', 'EACCES')
+        })
+
+        it('test renew: 產出期間目標成為檔案且lstat與stat皆被拒時, 不當成不存在而改名覆蓋該檔', async function() {
+            let c = init('swapDeniedFile', false)
+            fs.mkdirSync(c.fd)
+            let r = await callDenied(c, true, toFile(c))
+            assert.strict.deepEqual(r.numRename, 0)
+            assert.strict.deepEqual(fs.readFileSync(c.fd, 'utf8'), 'occupied')
+            assertFixedErr([r.err], 'failed to check result folder', 'EACCES', name)
+            assert.strict.deepEqual(readTree(c.fdTemp), [])
+        })
+
+        it('test renew: 產出期間目標成為檔案時不改名, 該檔保留, 其後之查詢皆被拒亦不覆蓋', async function() {
+            let c = init('swapBecameFile', false)
+            fs.mkdirSync(c.fd)
+            //armed, 改名函數開始查詢其來源(暫存之new)後, 目標之查詢皆被拒: 已判定目標為檔案者不得再交改名函數
+            let armed = false
+            mockFail('lstatSync', (p) => {
+                if (armed) {
+                    return isPath(p, c.fd)
+                }
+                return false
+            }, 'EACCES')
+            mockFail('statSync', (p) => armed && isPath(p, c.fd), 'EACCES')
+            let err = null
+            try {
+                await renewFolder(c.fd, c.fdTemp, async(fdNew) => {
+                    await funBuild(fdNew)
+                    toFile(c)()
+                    mockFail('lstatSync', (p) => {
+                        if (isPath(p, fdNew)) {
+                            armed = true
+                        }
+                        return false
+                    }, 'EACCES')
+                })
+            }
+            catch (e) {
+                err = e
+            }
+            armed = false
+            assert.strict.deepEqual(fs.readFileSync(c.fd, 'utf8'), 'occupied')
+            assertFixedErr([err], 'failed to replace result folder', undefined, name)
+            assert.strict.deepEqual(readTree(c.fdTemp), [])
+        })
+
         it('test renew: 成功時以新內容替換舊內容, 原無舊內容時建立, 暫存清除', async function() {
             let c1 = init('ok')
             assertOk(c1, await call(c1))
@@ -407,6 +501,60 @@ describe('renew', function() {
             let c = init('parentGone', false)
             fs.rmdirSync(c.fdResult)
             assertOk(c, await call(c))
+        })
+
+    })
+
+    describe('getResultKind', function() {
+
+        let getResultKind = null
+
+        before(async function() {
+            getResultKind = (await import('../src/getResultKind.mjs')).default
+        })
+
+        //init, 建立空資料夾
+        let init = (tag) => {
+            let base = `${fdRoot}/kind/${tag}`
+            fs.rmSync(base, { recursive: true, force: true })
+            fs.mkdirSync(base, { recursive: true })
+            return base
+        }
+
+        it('test renew: 沒有項目(含上層為檔案)判為none, 實體資料夾為folder, 檔案與junction(含目標已不存在者)為other', function() {
+            let base = init('states')
+            fs.mkdirSync(`${base}/dir`)
+            fs.writeFileSync(`${base}/file`, 'x', 'utf8')
+            mkJunction(`${base}/dir`, `${base}/link`)
+            mkJunction(`${base}/gone`, `${base}/dangling`)
+            let r = _.map(['missing', 'file/child', 'dir', 'file', 'link', 'dangling'], (name) => getResultKind(`${base}/${name}`))
+            assert.strict.deepEqual(r, ['none', 'none', 'folder', 'other', 'other', 'other'])
+        })
+
+        it('test renew: 兩次查詢之間項目已消失時判為none', function() {
+            let base = init('vanish')
+            let fd = `${base}/dir`
+            fs.mkdirSync(fd)
+            let num = 0
+            beforeCall(fs, 'lstatSync', (p) => {
+                if (isPath(p, fd)) {
+                    num++
+                    if (num === 2) {
+                        fs.rmdirSync(fd)
+                    }
+                }
+            })
+            assert.strict.deepEqual(getResultKind(fd), 'none')
+            assert.strict.deepEqual(num, 2)
+        })
+
+        it('test renew: 實體資料夾之實際路徑最末段與指定名稱不同(如以8.3短名指定)而上層列舉非連結時, 仍判為folder', function() {
+            let base = init('alias')
+            let fd = `${base}/dir`
+            fs.mkdirSync(fd)
+            let m = mockRealAs(fd, path.join(fs.realpathSync.native(base), 'longer-name'))
+            assert.strict.deepEqual(getResultKind(fd), 'folder')
+            assert.strict.deepEqual(m.hit(), 1)
         })
 
     })

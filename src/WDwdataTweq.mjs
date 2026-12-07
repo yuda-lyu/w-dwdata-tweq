@@ -21,6 +21,7 @@ import downloadPics from './downloadPics.mjs'
 import cropPic from './cropPic.mjs'
 import chkPath from './chkPath.mjs'
 import renewFolder from './renewFolder.mjs'
+import getResultKind from './getResultKind.mjs'
 
 
 /**
@@ -303,21 +304,16 @@ let WDwdataTweq = async(dayStart, dayEnd, opt = {}) => {
         //fd, 主鍵值不能作為單一名稱者拋錯
         let fd = chkPath.getFdItem(fdResult, v[keyId])
 
-        //isFolder, 以lstat判斷目標是否存在(不跟隨連結, 目標已不存在之連結亦視為存在), 是否為實體資料夾以fsIsFolder判定
-        let isFolder = false
-        try {
-            fs.lstatSync(fd)
-            isFolder = fsIsFolder(fd)
-        }
-        catch (err) {
-            if (err.code === 'ENOENT' || err.code === 'ENOTDIR') {
-                return //目標不存在視為已刪除; 上層非資料夾時Windows回ENOENT, 其他平台回ENOTDIR
-            }
-            chkFsResult({ error: err }, 'failed to check result folder')
+        //kind, 判不出者getResultKind拋錯, 不刪除
+        let kind = getResultKind(fd)
+
+        //check
+        if (kind === 'none') {
+            return //目標不存在視為已刪除
         }
 
         //check, 存在而非實體資料夾(檔案、符號連結、junction含掛載點型者)不刪除且判為失敗
-        if (!isFolder) {
+        if (kind === 'other') {
             throw new Error('result folder is not a folder')
         }
 

@@ -170,6 +170,59 @@ let mockFail = (name, fp, code, times = Infinity) => {
 }
 
 
+//mockFailReal, 令fs.realpathSync.native於第1個引數為路徑fp時拋出代碼code之錯誤一次
+let mockFailReal = (fp, code) => {
+    let ori = fs.realpathSync.native
+    let hit = 0
+    let m = mock.method(fs.realpathSync, 'native', function(...args) {
+        if (hit < 1 && isPath(args[0], fp)) {
+            hit++
+            let err = new Error(`${code}: mock failure, realpath '${args[0]}'`)
+            err.code = code
+            throw err
+        }
+        return ori.apply(this, args)
+    })
+    let o = {
+        restore: () => m.mock.restore(),
+        hit: () => hit,
+    }
+    mocks.push(o)
+    return o
+}
+
+
+//mockRealAs, 令fs.realpathSync.native於第1個引數為路徑fp時回傳value
+let mockRealAs = (fp, value) => {
+    let ori = fs.realpathSync.native
+    let hit = 0
+    let m = mock.method(fs.realpathSync, 'native', function(...args) {
+        if (isPath(args[0], fp)) {
+            hit++
+            return value
+        }
+        return ori.apply(this, args)
+    })
+    let o = {
+        restore: () => m.mock.restore(),
+        hit: () => hit,
+    }
+    mocks.push(o)
+    return o
+}
+
+
+//beforeCall, 於每次呼叫obj[name]之前先執行f(...args), 再委託原函數(供以真實檔案操作模擬他方之變動, 不改變任何呼叫之回傳)
+let beforeCall = (obj, name, f) => {
+    let ori = obj[name]
+    let m = mock.method(obj, name, function(...args) {
+        f(...args)
+        return ori.apply(this, args)
+    })
+    mocks.push({ restore: () => m.mock.restore() })
+}
+
+
 //initFolders, 各測試使用獨立資料夾, 於base內建立各工作資料夾
 let initFolders = (base) => {
     fs.rmSync(base, { recursive: true, force: true })
@@ -415,6 +468,9 @@ export {
     isPath,
     isUnder,
     mockFail,
+    mockFailReal,
+    mockRealAs,
+    beforeCall,
     initFolders,
     mkOutside,
     readTree,

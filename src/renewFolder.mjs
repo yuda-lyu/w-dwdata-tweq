@@ -2,11 +2,11 @@
 //拋出之錯誤皆為固定訊息(原錯誤帶系統錯誤碼者另設於code); funBuild拋出之錯誤原樣拋出
 import fs from 'fs'
 import path from 'path'
-import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsCopyFolder from 'wsemi/src/fsCopyFolder.mjs'
 import fsDeleteFolder from 'wsemi/src/fsDeleteFolder.mjs'
 import fsRenameFolder from 'wsemi/src/fsRenameFolder.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
+import getResultKind from './getResultKind.mjs'
 
 
 //makeFolder, 資料夾不存在時建立(含上層), 已為資料夾(含指向資料夾之連結)者視為成功
@@ -34,30 +34,28 @@ let makeTempFolder = (fdParent, prefix, msg) => {
 }
 
 
-//chkTarget, 目標須為實體資料夾(fsIsFolder判定)或不存在(lstat判定), 為檔案或連結(含掛載點型junction)者不替換亦不跟隨連結
+//chkTarget, 目標須為實體資料夾或不存在(getResultKind判定, 判不出者其拋錯), 為檔案或連結(含掛載點型junction)者不替換亦不跟隨連結
 let chkTarget = (fd) => {
-    let isFolder = false
-    try {
-        fs.lstatSync(fd)
-        isFolder = fsIsFolder(fd)
-    }
-    catch (err) {
-        if (err.code === 'ENOENT' || err.code === 'ENOTDIR') {
-            return
-        }
-        chkFsResult({ error: err }, 'failed to check result folder')
-    }
-    if (!isFolder) {
+    if (getResultKind(fd) === 'other') {
         throw new Error('failed to create result folder')
     }
 }
 
 
 //swapFolder, 以fdNew替換fd: fd存在時先改名移至fdOld, 再把fdNew改名為fd, 後者失敗時把fdOld移回原處; 回傳wsemi之結果物件, 移回亦失敗時另帶lost為true(此時舊內容僅存於fdOld)
+//fd之種類判不出者getResultKind拋錯, 不改名(當成不存在會直接改名而覆蓋)
 let swapFolder = (fdNew, fd, fdOld) => {
 
+    //kind
+    let kind = getResultKind(fd)
+
+    //check, 產出新內容期間fd已成為檔案或連結者不改名
+    if (kind === 'other') {
+        return { error: 'invalid fd: must be a folder or not exist' }
+    }
+
     //hasOld
-    let hasOld = fsIsFolder(fd)
+    let hasOld = kind === 'folder'
 
     //舊內容移開
     if (hasOld) {

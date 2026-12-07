@@ -46,3 +46,10 @@
 - 時區相依之測試以子行程跑:`spawnSync(process.execPath, [腳本], { env: { ...process.env, TZ } })`,並在子行程回報 `getTimezoneOffset()` 加斷言,確認 `TZ` 確實生效(否則各時區之案可能只是跑了主機時區)。
 - 收嚴解析前,先以本機既有之下載資料逐筆核對新口徑(拒收筆數、`time` 與 `timeTag` 是否逐筆相同)。
 - **無法判讀之項主鍵值為空字串,整輪在比對階段取消**(wsemi `ltdtDiffByKey` 要求非空字串),不是逐項失敗。推論「整批無法判讀會使既有項目全被判刪除」是錯的:改下游之前先以預設函數實跑整輪,看事件與 `end` 之 `msgCancel`。
+
+## 7. wsemi 判定函數於查詢失敗時改回 `false`(2026-12-07,R-FSE-09)
+
+- wsemi 1.9.105 起 `fsIsFile`、`fsIsFolder` 於 `lstat` 失敗時回 `false`(原拋原生錯誤)。以 try/catch 接其拋錯判「判不出」之寫法靜默失效:查詢失敗被當成「不是資料夾」,訊息變成建立失敗;`lstat` 與 `stat` 皆被拒時,替換步驟又把「不是」當成「不存在」而改名,Windows 之 `fs.renameSync(資料夾, 既有檔案)` 會成功蓋掉該檔。
+- 下層把「拋錯」改成「回 `false`」時,不只找 try/catch:凡是回 `false` 之後接建立、改名、刪除之呼叫端都要重看。
+- 要分出查詢失敗又不複製判定規則:`fsIsFolderCore(fd, { fs })` 注入「記錄拋錯後照拋」之 `fs`(`statSync`、`lstatSync` 必給;掛載點型 junction 之判定另用 `realpathSync.native` 與 `readdirSync`),回 `false` 後看記到什麼。Core 改為呼叫別的方法時此法會失效,由「核對目標實際位置」與「lstat與stat皆被拒」各案發現。
+- 競態用 `test/lib/runTools.mjs` 之 `beforeCall(obj, name, f)`:在被測碼呼叫某 `fs` 方法之前改動真實檔案系統(例:兩次查詢之間項目消失)。`realpathSync.native` 是函數上之屬性,替身另以 `mockFailReal` 掛在該屬性。
