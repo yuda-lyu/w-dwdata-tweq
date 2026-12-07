@@ -8,8 +8,25 @@ A downloader for earthquake data from Taiwan CWA.
 [![npm download](https://img.shields.io/npm/dm/w-dwdata-tweq.svg)](https://npmjs.org/package/w-dwdata-tweq) 
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-dwdata-tweq.svg)](https://www.jsdelivr.com/package/npm/w-dwdata-tweq)
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-dwdata-tweq/global.html).
+## 定位
+下載指定日期區間之臺灣中央氣象署地震資料與圖檔
+
+## 何時用 / 不適用
+- 適用:依起訖日取得氣象署地震目錄(時間、規模、深度、位置、經緯度、最大震度),只處理新增、變更與刪除之項
+- 適用:每筆地震要留存地震報告圖、震度圖、最大地動加速度圖與速度圖,並自報告圖裁出震度清單(預設 `funAdd`、`funModify`)
+- 適用:以自訂之 `funAdd`、`funModify`、`funRemove` 把地震資料寫入自己的儲存
+- 不適用:各測站之震度與 PGA 數值資料(本套件只下載其圖檔),請用 w-dwdata-tweqmp
+- 不適用:以氣象署開放資料平臺之 API token 取得資料(本套件取自氣象署地震查詢網頁之介面),請用 w-dwdata-tweqod
+- 不適用:地震波形(miniSEED)資料之解析,請用 w-data-mseed
+
+## API 一覽
+<!-- wpt:api:start files=WDwdataTweq.mjs -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WDwdataTweq | dayStart, dayEnd, [opt], [opt.keyId], [opt.fdTagRemove], [opt.fdDwAttime], [opt.fdDwCurrent], [opt.fdResult], [opt.fdResultTemp], [opt.fdTaskCpActualSrc], [opt.fdTaskCpSrc], [opt.srLog], [opt.useShowLog], [opt.funDownload], [opt.funGetCurrent], [opt.funAdd], [opt.funModify], [opt.funRemove], [opt.timeToleranceRemove] | 基於檔案之下載台灣氣象署地震數據與任務建構器 |
+
+<!-- wpt:api:end -->
 
 ## Installation
 
@@ -94,6 +111,49 @@ ev.on('change', (msg) => {
 // ...
 ```
 
+## 用法
+以 2 筆樣本取代自氣象署下載之清單,並自給 `funAdd`、`funModify` 取代下載圖檔(不連線).請於空資料夾執行:
+
+```alias
+import fs from 'fs'
+import WDwdataTweq from 'w-dwdata-tweq/src/WDwdataTweq.mjs'
+
+//eqs, 取代下載所得之地震清單
+let eqs = [
+    { id: '114115', time: '2025-08-21T16:37:47+08:00', ml: '5.1' },
+    { id: '114116', time: '2025-08-22T14:06:15+08:00', ml: '5.4' },
+]
+
+//save, 取代預設之下載與裁切圖檔
+let save = async(v) => {
+    fs.mkdirSync(`./_result/${v.id}`, { recursive: true })
+    fs.writeFileSync(`./_result/${v.id}/eq.txt`, `${v.time} ML${v.ml}`, 'utf8')
+}
+
+let opt = {
+    //funDownload, 清除舊檔後將各項寫為fdDwAttime/<id>.json, 回傳清單
+    funDownload: async() => {
+        fs.rmSync('./_dwAttime', { recursive: true, force: true })
+        fs.mkdirSync('./_dwAttime')
+        for (let v of eqs) {
+            fs.writeFileSync(`./_dwAttime/${v.id}.json`, JSON.stringify(v), 'utf8')
+        }
+        return eqs
+    },
+    funAdd: save,
+    funModify: save,
+}
+
+let ev = await WDwdataTweq('2025-08-21', '2025-08-22', opt)
+let res = await new Promise((resolve) => ev.on('end', resolve))
+
+console.log(JSON.stringify(res))
+// => {"success":{"add":["114115","114116"],"modify":[],"remove":[]},"failed":[],"msgCancel":""}
+
+console.log(fs.readFileSync('./_result/114116/eq.txt', 'utf8'))
+// => 2025-08-22T14:06:15+08:00 ML5.4
+```
+
 ## Breaking changes
 
 ### The `time` of downloaded items is Taiwan time (+08:00) on every host, and the CWA origin time is read strictly
@@ -155,3 +215,6 @@ Applies to the release after 1.0.91 (with `w-dwdata-builder` 1.1.46 and `w-data-
 - **Before**: when `funAdd`, `funModify` or `funRemove` failed for one item, the rest of the round was canceled, and `fdDwCurrent` was still made an exact copy of `fdDwAttime`, so the failed and the skipped items were never processed again.
 - **After**: the other items are processed as usual; a failed item is reported by the `error` event of its stage and by the `warn` event `fail-items-stage-main`. Only the successful items are applied to `fdDwCurrent` (an exact copy when every item succeeded; nothing when the round was canceled), so the failed items are compared and processed again in the next round. `funBeforeEnd` and the `end` listeners receive the result `{ success, failed, msgCancel }`.
 - **Migration**: `funAdd`, `funModify` and `funRemove` must be safe to call again. See the Breaking changes of [w-dwdata-builder](https://github.com/yuda-lyu/w-dwdata-builder) for the details.
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-dwdata-tweq/global.html).
