@@ -1,14 +1,14 @@
 {
   "name": "w-dwdata-tweq",
-  "version": "1.0.108",
+  "version": "1.0.109",
   "main": "dist/w-dwdata-tweq.umd.js",
   "dependencies": {
     "sharp": "^0.35.6",
-    "w-dwdata-builder": "^1.1.59",
-    "wsemi": "^1.9.104"
+    "w-dwdata-builder": "^1.1.60",
+    "wsemi": "^1.9.106"
   },
   "devDependencies": {
-    "w-package-tools": "^1.1.35"
+    "w-package-tools": "^1.1.36"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",
