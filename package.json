@@ -1,12 +1,12 @@
 {
   "name": "w-dwdata-tweq",
-  "version": "1.0.114",
+  "version": "1.0.115",
   "description": "下載指定日期區間之臺灣中央氣象署地震資料與圖檔",
   "main": "dist/w-dwdata-tweq.umd.js",
   "dependencies": {
     "sharp": "^0.35.6",
-    "w-dwdata-builder": "^1.1.64",
-    "wsemi": "^1.9.110"
+    "w-dwdata-builder": "^1.1.65",
+    "wsemi": "^1.9.111"
   },
   "devDependencies": {
     "w-package-tools": "^1.1.40"
