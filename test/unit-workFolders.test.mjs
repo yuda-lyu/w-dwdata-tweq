@@ -1,14 +1,16 @@
+import './lib/netGuard.mjs'
 import fs from 'fs'
 import path from 'path'
+import util from 'util'
 import _ from 'lodash-es'
 import assert from 'assert'
 import WDwdataTweq from '../src/WDwdataTweq.mjs'
-import { dayStart, dayEnd, keysFolder, addUndo, restoreAll, cleanRoot, mkJunction, mkOutside, run, resOf } from './lib/runTools.mjs'
+import { dayStart, dayEnd, keysFolder, addUndo, restoreAll, cleanRoot, mkJunction, mkOutside, mockFailReal, readHash, run, resOf } from './lib/runTools.mjs'
 
 
 //規格(sgud/rule/rulebook.md第3節R-FSE-05):
 //各工作資料夾(fdTagRemove、fdDwAttime、fdDwCurrent、fdResult、fdResultTemp、fdTaskCpActualSrc、fdTaskCpSrc)須兩兩不同且互不包含, 違者建構即以固定訊息拒絕(不回顯路徑)且不建立任何資料夾;
-//以path.resolve後之字面路徑判定(不解析連結); 不重疊之設定照舊
+//以實際位置判定(wsemi fsIsPathOverlap: 跟進junction與符號連結, 尚未存在者依最長之既存上層推算), 判不出實際位置者以另一固定訊息拒絕, 不當成沒有重疊; 不重疊之設定照舊
 //不連外部網站: funDownload一律自訂, fetch以替身拋錯
 describe('workFolders', function() {
 
@@ -16,6 +18,7 @@ describe('workFolders', function() {
     let fdRoot = './test/_tmp/workFolders'
 
     let msgOverlap = 'invalid working folders: they must not be the same or contain one another'
+    let msgUnreadable = 'invalid working folders: they must be paths whose real location can be read'
 
     //numFetch, 本檔fetch替身被呼叫次數
     let numFetch = 0
@@ -146,6 +149,129 @@ describe('workFolders', function() {
         assert.strict.deepEqual(r.res, resOf({ msgCancel: 'no data' }))
         assert.strict.deepEqual(fs.lstatSync(fds.fdResult).isSymbolicLink(), true)
         assert.strict.deepEqual(fs.lstatSync(fds.fdResultTemp).isSymbolicLink(), true)
+    })
+
+    //seedKeep, 於fd內放置旁證檔案, 供斷言拒絕後內容原封不動
+    let seedKeep = (fd, name) => {
+        fs.mkdirSync(fd, { recursive: true })
+        fs.writeFileSync(`${fd}/${name}.txt`, `keep-${name}`, 'utf8')
+    }
+
+    //snapshot, base之下全部項目之相對路徑與檔案內容雜湊(連結以@結尾且不跟隨)
+    let snapshot = (base) => readHash(base)
+
+    //buildRejected, 呼叫建構函數而預期拒絕, 回傳拒絕訊息與base之內容前後是否相同
+    let buildRejected = async(base, fds) => {
+        let before = snapshot(base)
+        let r = await build(fds)
+        return { msg: r.msg, rejected: r.rejected, same: _.isEqual(snapshot(base), before), after: snapshot(base), before }
+    }
+
+    it('test workFolders: 一個工作資料夾為連到另一工作資料夾之內之junction(fdResultTemp→fdResult內, 與其對調)時拒絕, 內容原封不動', async function() {
+        for (let [inner, outer] of [['fdResultTemp', 'fdResult'], ['fdResult', 'fdResultTemp']]) {
+            let base = `${fdRoot}/junctionInside/${inner}`
+            let fds = getFds(base)
+            fs.mkdirSync(base, { recursive: true })
+            seedKeep(fds[outer], 'outer')
+            seedKeep(`${fds[outer]}/inner`, 'inner')
+            mkJunction(`${fds[outer]}/inner`, fds[inner])
+            let r = await buildRejected(base, fds)
+            assert.strict.deepEqual([inner, r.rejected, r.msg], [inner, true, msgOverlap])
+            assert.strict.deepEqual(r.after, r.before)
+        }
+    })
+
+    it('test workFolders: 兩個不同之junction指向同一資料夾(fdDwAttime與fdResult)時拒絕, 內容原封不動', async function() {
+        let base = `${fdRoot}/junctionSame`
+        let fds = getFds(base)
+        fs.mkdirSync(base, { recursive: true })
+        let shared = `${base}/shared`
+        seedKeep(shared, 'shared')
+        mkJunction(shared, fds.fdDwAttime)
+        mkJunction(shared, fds.fdResult)
+        let r = await buildRejected(base, fds)
+        assert.strict.deepEqual([r.rejected, r.msg], [true, msgOverlap])
+        assert.strict.deepEqual(r.after, r.before)
+    })
+
+    it('test workFolders: 尚未建立之子資料夾位於指向另一工作資料夾之junction之下時拒絕, 不建立任何資料夾', async function() {
+        let base = `${fdRoot}/junctionParent`
+        let fds = getFds(base)
+        fs.mkdirSync(base, { recursive: true })
+        seedKeep(fds.fdResult, 'result')
+        mkJunction(fds.fdResult, `${base}/alias`)
+        fds.fdResultTemp = `${base}/alias/sub/deeper`
+        let r = await buildRejected(base, fds)
+        assert.strict.deepEqual([r.rejected, r.msg], [true, msgOverlap])
+        assert.strict.deepEqual(r.after, r.before)
+    })
+
+    it('test workFolders: 工作資料夾之實際位置無從判定(懸空junction)時以另一固定訊息拒絕, 不建立任何資料夾', async function() {
+        let base = `${fdRoot}/dangling`
+        let fds = getFds(base)
+        fs.mkdirSync(base, { recursive: true })
+        mkJunction(`${base}/gone`, fds.fdDwCurrent)
+        let r = await buildRejected(base, fds)
+        assert.strict.deepEqual([r.rejected, r.msg], [true, msgUnreadable])
+        assert.strict.deepEqual(r.after, r.before)
+    })
+
+    it('test workFolders: 查詢某工作資料夾之實際位置失敗(EACCES)時以實際位置之固定訊息拒絕, 不建立任何資料夾', async function() {
+        let base = `${fdRoot}/eacces`
+        let fds = getFds(base)
+        fs.mkdirSync(fds.fdResult, { recursive: true })
+        let m = mockFailReal(fds.fdResult, 'EACCES')
+        let r = await buildRejected(base, fds)
+        assert.strict.deepEqual(m.hit(), 1)
+        assert.strict.deepEqual([r.rejected, r.msg], [true, msgUnreadable])
+        assert.strict.deepEqual(r.after, r.before)
+    })
+
+    //msgFolder, 工作資料夾無法建立或使用之固定訊息
+    let msgFolder = (k) => `invalid ${k}: can not be created or used as a folder`
+
+    //keysCreated, 建構時建立之工作資料夾鍵(fdTagRemove由排程器於使用刪除防抖時建立)
+    let keysCreated = ['fdDwAttime', 'fdDwCurrent', 'fdResult', 'fdResultTemp', 'fdTaskCpActualSrc', 'fdTaskCpSrc']
+
+    it('test workFolders: 工作資料夾位置已為檔案時建構即以固定訊息拒絕(不帶路徑, 不呼叫funDownload)', async function() {
+        for (let k of keysCreated) {
+            let base = `${fdRoot}/occupied/${k}`
+            let fds = getFds(base)
+            fs.mkdirSync(base, { recursive: true })
+            fs.writeFileSync(fds[k], 'occupied', 'utf8')
+            let called = 0
+            let funDownload = async() => {
+                called++
+                return []
+            }
+            let err = await WDwdataTweq(dayStart, dayEnd, { ...fds, useShowLog: false, funDownload }).then(() => null, (e) => e)
+            assert.strict.deepEqual([k, err && err.message, called], [k, msgFolder(k), 0])
+            assert.strict.deepEqual(Object.keys(err), [])
+            assert.strict.deepEqual(fs.readFileSync(fds[k], 'utf8'), 'occupied')
+        }
+    })
+
+    it('test workFolders: 上層為檔案而工作資料夾建不起來時以固定訊息拒絕, 系統錯誤碼設於code', async function() {
+        let base = `${fdRoot}/parentFile`
+        let fds = getFds(base)
+        fs.mkdirSync(base, { recursive: true })
+        fs.writeFileSync(`${base}/plain`, 'plain', 'utf8')
+        fds.fdResult = `${base}/plain/sub`
+        let err = await WDwdataTweq(dayStart, dayEnd, { ...fds, useShowLog: false, funDownload: async() => [] }).then(() => null, (e) => e)
+        assert.strict.deepEqual(err && err.message, msgFolder('fdResult'))
+        assert.ok(['ENOTDIR', 'ENOENT', 'EEXIST'].includes(err.code), `code=${err.code}`)
+        assert.ok(!util.inspect(err).includes('_tmp'), '錯誤物件不得帶路徑')
+    })
+
+    it('test workFolders: 工作資料夾為指向他處資料夾之junction時視為可用之資料夾', async function() {
+        let base = `${fdRoot}/junctionFolder`
+        let fds = getFds(base)
+        fs.mkdirSync(base, { recursive: true })
+        for (let k of keysCreated) {
+            mkJunction(mkOutside(`${base}/real-${k}`), fds[k])
+        }
+        let r = await build(fds)
+        assert.strict.deepEqual(r, { rejected: false, msg: '' })
     })
 
 })

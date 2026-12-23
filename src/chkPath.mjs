@@ -8,6 +8,10 @@ import isPathInside from 'wsemi/src/isPathInside.mjs'
 let msgOverlap = `invalid working folders: they must not be the same or contain one another`
 
 
+//msgUnreadable, 工作資料夾之實際位置無從判定(無權限、懸空連結等)時之固定訊息
+let msgUnreadable = `invalid working folders: they must be paths whose real location can be read`
+
+
 //msgName, 主鍵值不能作為單一檔案或資料夾名稱時之固定訊息
 let msgName = `invalid primary key value: must be a single file or folder name`
 
@@ -16,21 +20,7 @@ let msgName = `invalid primary key value: must be a single file or folder name`
 let msgInside = `invalid primary key value: result folder must be strictly inside fdResult`
 
 
-//isSame, a與b是否為同一路徑
-let isSame = (a, b) => {
-    return path.relative(path.resolve(a), path.resolve(b)) === ''
-}
-
-
-//hasOverlap, 各資料夾是否有任兩個相同或互相包含
 //以下各函數交isPathInside判定前先以path.resolve解析, 使路徑中經'..'消去之段(含NUL字元者)不影響判定
-let hasOverlap = (fds) => {
-    return fds.some((a, i) => {
-        return fds.some((b, j) => {
-            return i !== j && (isSame(a, b) || isPathInside(path.resolve(a), path.resolve(b)))
-        })
-    })
-}
 
 
 //isItemName, 主鍵值字串化後可否作為資料夾fd內之單一項目名稱(通過isFileName且<fd>/<名稱>嚴格位於fd內, 口徑同getFdItem)
@@ -66,9 +56,9 @@ let getFdItem = (fdResult, id, platform) => {
 
 let chkPath = {
     msgOverlap,
+    msgUnreadable,
     msgName,
     msgInside,
-    hasOverlap,
     isItemName,
     getFdItem,
 }

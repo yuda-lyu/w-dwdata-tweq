@@ -1,3 +1,4 @@
+import './lib/netGuard.mjs'
 import fs from 'fs'
 import _ from 'lodash-es'
 import w from 'wsemi'
@@ -5,16 +6,21 @@ import assert from 'assert'
 import WDwdataTweq from '../src/WDwdataTweq.mjs'
 import fakeWebServer from './lib/fakeWebServer.mjs'
 import genEq, { eq114115, eq114116, eq114116m } from './lib/genEqs.mjs'
+import { cleanRoot } from './lib/runTools.mjs'
 
 
 describe('multi', function() {
 
+    //fdRoot, 本檔測試資料夾
+    let fdRoot = './test/_tmp/multi'
+
+    after(function() {
+        cleanRoot(fdRoot)
+    })
+
     let test = async() => {
 
         let ms = []
-
-        //tag
-        let tag = `_multi`
 
         //srv, 假HTTP伺服器, 供funAdd與funModify下載地震圖檔, port給0由系統指派, 避免平行測試時衝突
         let srv = await fakeWebServer()
@@ -35,31 +41,31 @@ describe('multi', function() {
         }
 
         //fdTagRemove
-        let fdTagRemove = `./${tag}_tagRemove`
+        let fdTagRemove = `${fdRoot}/tagRemove`
         w.fsCleanFolder(fdTagRemove)
 
         //fdDwAttime
-        let fdDwAttime = `./${tag}_dwAttime`
+        let fdDwAttime = `${fdRoot}/dwAttime`
         w.fsCleanFolder(fdDwAttime)
 
         //fdDwCurrent
-        let fdDwCurrent = `./${tag}_dwCurrent`
+        let fdDwCurrent = `${fdRoot}/dwCurrent`
         w.fsCleanFolder(fdDwCurrent)
 
         //fdResult
-        let fdResult = `./${tag}_result`
+        let fdResult = `${fdRoot}/result`
         w.fsCleanFolder(fdResult)
 
         //fdResultTemp
-        let fdResultTemp = `./${tag}_resultTemp`
+        let fdResultTemp = `${fdRoot}/resultTemp`
         w.fsCleanFolder(fdResultTemp)
 
         //fdTaskCpActualSrc
-        let fdTaskCpActualSrc = `./${tag}_taskCpActualSrc`
+        let fdTaskCpActualSrc = `${fdRoot}/taskCpActualSrc`
         w.fsCleanFolder(fdTaskCpActualSrc)
 
         //fdTaskCpSrc
-        let fdTaskCpSrc = `./${tag}_taskCpSrc`
+        let fdTaskCpSrc = `${fdRoot}/taskCpSrc`
         w.fsCleanFolder(fdTaskCpSrc)
 
         //fnssResult, 各輪次結束時fdResult內之地震資料夾與其檔案

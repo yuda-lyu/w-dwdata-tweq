@@ -1,3 +1,4 @@
+import './lib/netGuard.mjs'
 import { spawnSync } from 'child_process'
 import { fileURLToPath } from 'url'
 import fs from 'fs'

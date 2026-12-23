@@ -156,6 +156,26 @@ console.log(fs.readFileSync('./_result/114116/eq.txt', 'utf8'))
 
 ## Breaking changes
 
+### Invalid options are rejected instead of replaced by defaults, work folders are compared by their real location, and downloads time out
+Applies to the release after 1.0.122 (with `wsemi` 1.9.123 or later).
+
+- **Invalid option values are rejected** (`undefined` and `null` still mean "not given"). `opt` must be a plain object and only its own properties are read; a value on the prototype chain is no longer used.
+
+  | Option | Before | Now rejects with |
+  | --- | --- | --- |
+  | `opt` not a plain object (array, function, string, `Map`, class instance...) | ignored | `invalid opt: must be a readable object` |
+  | `timeToleranceRemove` not a non-negative integer or its numeric string | `'1h'`, `-1`, `3600000.5` silently became `0` (removal debounce off); `'0x10'` was read as 16 | `invalid opt.timeToleranceRemove: must be a non-negative integer` |
+  | `keyId` not a non-blank string | replaced by `'id'` | `invalid opt.keyId: must be a non-empty string` |
+  | a work folder not a non-blank string | replaced by the default folder in the working directory, which is then written to and emptied | `invalid opt.<folder>: must be a non-empty string`, `... must be a non-blank string` or `... must not contain a NUL character` |
+  | `funDownload`, `funGetCurrent`, `funAdd`, `funModify`, `funRemove` not a function | the **default function ran instead** (the default `funRemove` deletes folders in `fdResult`; the default `funDownload` empties `fdDwAttime` and downloads) | `invalid opt.<name>: must be a function` |
+
+  All checks run before any folder is created.
+- **Messages of the required arguments**: `dayStart is not a valid day, must be YYYY-MM-DD` is now `invalid dayStart: must be a valid day in YYYY-MM-DD` (`dayEnd` likewise).
+- **Work folders are compared by their real location** (junctions and symbolic links are followed; a folder that does not exist yet is resolved from its nearest existing parent). Two folders that reach the same place or contain one another through a link are now rejected with `invalid working folders: they must not be the same or contain one another`; a folder whose real location cannot be read (dangling link, no permission) is rejected with `invalid working folders: they must be paths whose real location can be read`. (This replaces the comparison "as written" described below.)
+- **A work folder that cannot be created or is not a folder** now rejects with `invalid <folder>: can not be created or used as a folder` (the system error code, if any, is in `code`) instead of failing later.
+- **Downloads time out**: the CWA query and every picture request are aborted after 60 seconds, including reading the body (before, a server that did not answer left the round unfinished forever). A picture is tried at most 3 times, 1 second apart, and there is no longer a 1 second wait after a success. It is written to a temporary file and renamed, so a failed write leaves no half file. The rejection is the error of the last attempt (no longer wrapped with a `Error: ` prefix).
+- **Migration**: correct the option values that are now rejected, make sure that no work folder reaches another one through a link, and handle the rejection of the factory function.
+
 ### The `time` of downloaded items is Taiwan time (+08:00) on every host, and the CWA origin time is read strictly
 Applies to the release after 1.0.104 (with `wsemi` 1.9.97 or later).
 

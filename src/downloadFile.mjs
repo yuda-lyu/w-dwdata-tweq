@@ -1,15 +1,25 @@
-import fs from 'fs'
 import get from 'lodash-es/get.js'
-import isp0int from 'wsemi/src/isp0int.mjs'
-import cdbl from 'wsemi/src/cdbl.mjs'
-import cint from 'wsemi/src/cint.mjs'
-import delay from 'wsemi/src/delay.mjs'
+import pmRetry from 'wsemi/src/pmRetry.mjs'
+import chkFsResult from 'wsemi/src/chkFsResult.mjs'
+import fsWriteBufferAtomic from 'wsemi/src/fsWriteBufferAtomic.mjs'
+
+
+//MAX_ATTEMPTS, 最多嘗試次數(含首次)
+let MAX_ATTEMPTS = 3
+
+
+//DELAY_MS, 兩次嘗試之間之等待(ms)
+let DELAY_MS = 1000
+
+
+//TIMEOUT_MS, 單次嘗試之時限(ms), 含讀取回應本文
+let TIMEOUT_MS = 60000
 
 
 let core = async (url, fp) => {
 
-    //fetch
-    let res = await fetch(url)
+    //fetch, 逾時訊號亦涵蓋回應本文之讀取
+    let res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) })
 
     //check
     if (!res.ok) {
@@ -20,58 +30,36 @@ let core = async (url, fp) => {
     let arrayBuffer = await res.arrayBuffer()
     let buffer = Buffer.from(arrayBuffer)
 
-    //writeFile
-    fs.writeFileSync(fp, buffer)
+    //writeFile, 原子寫入(同資料夾暫存檔再改名), 失敗時不留半份檔; 上層資料夾須已存在
+    chkFsResult(fsWriteBufferAtomic(fp, buffer, { createParent: false }), 'failed to write file')
 
 }
 
 
-let downloadFile = async (url, fp, opt = {}) => {
-
-    //retries
-    let retries = get(opt, 'retries')
-    if (!isp0int(retries)) {
-        retries = 3
+//hideUrl, fetch於網址不能解析或帶帳密時之錯誤訊息含完整網址(含查詢字串), 改固定訊息
+let hideUrl = (err, url) => {
+    if (String(get(err, 'message')).includes(String(url))) {
+        return new Error('can not download file, invalid url')
     }
-    retries = cint(retries)
+    return err
+}
 
-    //timeDelay
-    let timeDelay = get(opt, 'retrietimeDelays')
-    if (!isp0int(timeDelay)) {
-        timeDelay = 1000
-    }
-    timeDelay = cdbl(timeDelay)
 
-    let state = 'error'
-    let errFin = null
-    let resFin = null
-    for (let i = 1; i <= retries; i++) {
-
-        //core
+let attempt = async (url, fp) => {
+    try {
         await core(url, fp)
-            .then((res) => {
-                resFin = res
-                state = 'success'
-            })
-            .catch((err) => {
-                console.log(err)
-                errFin = err
-            })
-
-        //delay
-        await delay(timeDelay)
-
-        //check
-        if (resFin !== null) {
-            break
-        }
-
     }
-
-    if (state === 'error') {
-        throw new Error(errFin)
+    catch (err) {
+        let errHide = hideUrl(err, url)
+        console.log(errHide)
+        throw errHide
     }
-    return resFin
+}
+
+
+//downloadFile, 下載url存為fp, 失敗最多嘗試MAX_ATTEMPTS次, 成功即返回; 全部失敗reject最後一次嘗試之錯誤
+let downloadFile = async (url, fp) => {
+    await pmRetry(() => attempt(url, fp), { maxAttempts: MAX_ATTEMPTS, delayMs: DELAY_MS })
 }
 
 

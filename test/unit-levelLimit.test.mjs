@@ -1,3 +1,4 @@
+import './lib/netGuard.mjs'
 import fs from 'fs'
 import path from 'path'
 import { mock } from 'node:test'
@@ -6,6 +7,7 @@ import w from 'wsemi'
 import assert from 'assert'
 import WDwdataTweq from '../src/WDwdataTweq.mjs'
 import { eq114115, eq114116 } from './lib/genEqs.mjs'
+import { cleanRoot } from './lib/runTools.mjs'
 
 
 //規格(wsemi列舉函數之第2參數為opt, 未給opt.levelLimit即窮舉全部層級):
@@ -16,39 +18,44 @@ import { eq114115, eq114116 } from './lib/genEqs.mjs'
 //本測試以fs.readFileSync之替身觀察列舉所交出之項目: 替身僅攔截fdDwCurrent之下之路徑並記錄, 對資料夾回傳固定JSON使讀取不中斷, 其餘一律委託原函數
 describe('levelLimit', function() {
 
+    //fdRoot, 本檔測試資料夾
+    let fdRoot = './test/_tmp/levelLimit'
+
+    after(function() {
+        cleanRoot(fdRoot)
+    })
+
     it('WDwdataTweq: 預設funGetCurrent只列fdDwCurrent第1層之項目, 其子資料夾內之檔案不被列入(fsTreeFolder之opt.levelLimit為1)', async () => {
 
-        let tag = '_levelLimit'
-
         //fdTagRemove
-        let fdTagRemove = `./${tag}_tagRemove`
+        let fdTagRemove = `${fdRoot}/tagRemove`
         w.fsCleanFolder(fdTagRemove)
 
         //fdDwAttime
-        let fdDwAttime = `./${tag}_dwAttime`
+        let fdDwAttime = `${fdRoot}/dwAttime`
         w.fsCleanFolder(fdDwAttime)
 
         //fdDwCurrent, 預置前次數據: 第1層之檔案114115.json, 與子資料夾stray及其內之第2層檔案ghost.json
-        let fdDwCurrent = `./${tag}_dwCurrent`
+        let fdDwCurrent = `${fdRoot}/dwCurrent`
         w.fsCleanFolder(fdDwCurrent)
         fs.writeFileSync(`${fdDwCurrent}/${eq114115.id}.json`, JSON.stringify(eq114115), 'utf8')
         w.fsCreateFolder(`${fdDwCurrent}/stray`)
         fs.writeFileSync(`${fdDwCurrent}/stray/ghost.json`, JSON.stringify({ ...eq114116, id: 'ghost' }), 'utf8')
 
         //fdResult
-        let fdResult = `./${tag}_result`
+        let fdResult = `${fdRoot}/result`
         w.fsCleanFolder(fdResult)
 
         //fdResultTemp
-        let fdResultTemp = `./${tag}_resultTemp`
+        let fdResultTemp = `${fdRoot}/resultTemp`
         w.fsCleanFolder(fdResultTemp)
 
         //fdTaskCpActualSrc
-        let fdTaskCpActualSrc = `./${tag}_taskCpActualSrc`
+        let fdTaskCpActualSrc = `${fdRoot}/taskCpActualSrc`
         w.fsCleanFolder(fdTaskCpActualSrc)
 
         //fdTaskCpSrc
-        let fdTaskCpSrc = `./${tag}_taskCpSrc`
+        let fdTaskCpSrc = `${fdRoot}/taskCpSrc`
         w.fsCleanFolder(fdTaskCpSrc)
 
         //funDownload, 下載數據為114115與114116

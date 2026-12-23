@@ -53,3 +53,26 @@
 - 下層把「拋錯」改成「回 `false`」時,不只找 try/catch:凡是回 `false` 之後接建立、改名、刪除之呼叫端都要重看。
 - 要分出查詢失敗又不複製判定規則:`fsIsFolderCore(fd, { fs })` 注入「記錄拋錯後照拋」之 `fs`(`statSync`、`lstatSync` 必給;掛載點型 junction 之判定另用 `realpathSync.native` 與 `readdirSync`),回 `false` 後看記到什麼。Core 改為呼叫別的方法時此法會失效,由「核對目標實際位置」與「lstat與stat皆被拒」各案發現。
 - 競態用 `test/lib/runTools.mjs` 之 `beforeCall(obj, name, f)`:在被測碼呼叫某 `fs` 方法之前改動真實檔案系統(例:兩次查詢之間項目消失)。`realpathSync.native` 是函數上之屬性,替身另以 `mockFailReal` 掛在該屬性。
+
+## 8. 選項嚴格讀取、下載之逾時與重試(2026-12-23)
+
+- wsemi `getOptReader` 只收原型為 `Object.prototype` 或 `null` 之物件(`Object.create(自訂原型)` 即拒);驗「原型鏈上之值不採用」只能汙染 `Object.prototype`,於 `finally` 移除。
+- `rd.strictPath` 對僅含空白之字串回 `must be a non-blank string`,對非字串與空字串回 `must be a non-empty string`,測試兩組分列。
+- 刪除防抖之觀察:`timeToleranceRemove` > 0 時 `funRemove` 仍立即被呼叫,有無防抖之可觀察差異是 `fdTagRemove` 內是否建出 tag 檔。
+- `funDownload` 產出空清單時本輪判 `no data` 而取消,後續處理函數不被呼叫;驗「有效選項下照跑」須給至少一筆。
+- Node `fetch` 之網址解析錯誤與「網址含帳密」錯誤,訊息照抄原始網址(含查詢字串);要求訊息不帶網址時,須在重拋前判斷訊息是否含該網址。
+- 逾時測試:以替身換掉 `AbortSignal.timeout` 改短並記錄收到之毫秒數(正式值 60000 不改),本機夾具伺服器 `listen(0)`;改前碼會永遠懸置,案內以 8 秒競賽判 `hang`,不靠 mocha 逾時。
+- 原測試以「建構前先占住 `fdResult`／`fdResultTemp`」者,建構期改為建夾即失敗後,占位須移到 `funDownload` 內(建構之後)。
+- JSDoc 預設只收 `.js`,檢查 `.mjs` 須以設定檔給 `source.includePattern`。
+
+## 9. 變異檢查期間實際連到氣象署網站,並改寫套件根目錄之執行產物(2026-12-23,R-TEST-01、R-TEST-02)
+
+- **經過**:機械變異把「讀取 `opt`」改成不讀(`getOptReader(…, undefined)`)、或把「未給 `funDownload` 才用預設」之判斷反轉後,測試所給之替身與測試資料夾全被忽略,程式照正常使用之路徑走:以預設下載函數向氣象署送出真實查詢與圖檔請求,並清空、覆寫套件根目錄既有之 `_dwAttime`、`_result` 等。發現後即停。
+- **原因**:測試之隔離只靠「有給選項」,而受測者正是「選項有沒有被採用」;選項一失效,隔離同時失效。只看正常碼之測試全綠看不出來。替換 `fetch` 之案亦只涵蓋自己那一案。
+- **守門之作法**(`test/lib/netGuard.mjs`):守門不得經過受測之選項,故放在行程層級——匯入即改寫全域 `fetch`、`net.Socket.prototype.connect` 與 `fs` 之寫入類函數,每個測試檔與會載入 `src` 之子行程腳本第一行匯入,另有掃描案防漏。須在 `src` 之前匯入:模組於載入時取走之具名匯入(`import { writeFileSync } from 'fs'`)要靠 `syncBuiltinESMExports()` 才換得到。
+- **防止改寫產物為何用攔截而不用獨立工作目錄**:錯誤於寫入當下即以固定訊息拋出;不必把 12 個以相對路徑寫測試資料夾之檔改成子行程;與連線守門同一個匯入點,同一個掃描案即可防漏。
+- **證明守門有效須有對照組**:同一情境於無守門之套件複本內跑,確認會送出請求、會建立並覆寫預設資料夾,否則「攔截 0 次」與「情境根本沒走到」分不出。複本之底層連線以只記錄之替身取代,對照組亦不真的外連。該替身模組不得由測試檔匯入:循序執行時各檔共用行程,會使他檔對本機夾具之請求一併失效。
+- 開跑變異檢查之前,先問「任一選項失效時,這些測試會對外做什麼」;有預設下載、寄送、刪除之套件,守門先於變異。
+- **變異逾時不等於懸置**:`timeToleranceRemove` 之預設改為 1 時逾時,查得並非停住:防抖啟用後,排程器每輪之補掃以 wsemi `waitFun` 等任務清單,首次檢查必不成立而等滿一個輪詢間隔(預設 1000 ms),每輪由約 0.1 秒變約 1 秒,數十輪累計超過變異工具由基準耗時推得之時限。放寬時限(`--timeout-min`)後即以斷言失敗判殺。判懸置前先比對單輪耗時。
+- **下游另有預設或正規化時,最終結果分不出本套件給了什麼**(防抖時長未給由下游補 0、重試次數恰與 wsemi 預設相同):以子行程用 `module.registerHooks` 把下游模組換成只記錄引數之替身,斷言交出之值(`test/lib/wiringChild.mjs`)。
+- 監看用之預載腳本若以 `fs.appendFileSync` 記錄,會被測試對 `fs.writeFileSync` 之替身波及而使測試假紅;須於載入時開檔並留存 `fs.writeSync`。

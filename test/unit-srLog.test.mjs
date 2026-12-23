@@ -1,12 +1,21 @@
+import './lib/netGuard.mjs'
 import fs from 'fs'
 import _ from 'lodash-es'
 import w from 'wsemi'
 import assert from 'assert'
 import WDwdataTweq from '../src/WDwdataTweq.mjs'
 import { eq114115, eq114116 } from './lib/genEqs.mjs'
+import { cleanRoot } from './lib/runTools.mjs'
 
 
 describe('srLog', function() {
+
+    //fdRoot, 本檔測試資料夾
+    let fdRoot = './test/_tmp/srLog'
+
+    after(function() {
+        cleanRoot(fdRoot)
+    })
 
     //msgErrFunAdd, funAdd拋出之錯誤訊息
     let msgErrFunAdd = 'mock error from funAdd'
@@ -74,34 +83,34 @@ describe('srLog', function() {
         }
 
         //fdTagRemove
-        let fdTagRemove = `./_srLog_${tag}_tagRemove`
+        let fdTagRemove = `${fdRoot}/${tag}_tagRemove`
         w.fsCleanFolder(fdTagRemove)
 
         //fdDwAttime
-        let fdDwAttime = `./_srLog_${tag}_dwAttime`
+        let fdDwAttime = `${fdRoot}/${tag}_dwAttime`
         w.fsCleanFolder(fdDwAttime)
 
         //fdDwCurrent, 預置前次數據, 供funGetCurrent取得
-        let fdDwCurrent = `./_srLog_${tag}_dwCurrent`
+        let fdDwCurrent = `${fdRoot}/${tag}_dwCurrent`
         w.fsCleanFolder(fdDwCurrent)
         _.each(eqsCurrent, (v) => {
             fs.writeFileSync(`${fdDwCurrent}/${v.id}.json`, JSON.stringify(v), 'utf8')
         })
 
         //fdResult
-        let fdResult = `./_srLog_${tag}_result`
+        let fdResult = `${fdRoot}/${tag}_result`
         w.fsCleanFolder(fdResult)
 
         //fdResultTemp
-        let fdResultTemp = `./_srLog_${tag}_resultTemp`
+        let fdResultTemp = `${fdRoot}/${tag}_resultTemp`
         w.fsCleanFolder(fdResultTemp)
 
         //fdTaskCpActualSrc
-        let fdTaskCpActualSrc = `./_srLog_${tag}_taskCpActualSrc`
+        let fdTaskCpActualSrc = `${fdRoot}/${tag}_taskCpActualSrc`
         w.fsCleanFolder(fdTaskCpActualSrc)
 
         //fdTaskCpSrc
-        let fdTaskCpSrc = `./_srLog_${tag}_taskCpSrc`
+        let fdTaskCpSrc = `${fdRoot}/${tag}_taskCpSrc`
         w.fsCleanFolder(fdTaskCpSrc)
 
         //funDownload

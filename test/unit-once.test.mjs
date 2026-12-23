@@ -1,3 +1,4 @@
+import './lib/netGuard.mjs'
 import fs from 'fs'
 import _ from 'lodash-es'
 import w from 'wsemi'
@@ -6,46 +7,51 @@ import assert from 'assert'
 import WDwdataTweq from '../src/WDwdataTweq.mjs'
 import fakeWebServer from './lib/fakeWebServer.mjs'
 import genEq, { eq114115, eq114116 } from './lib/genEqs.mjs'
+import { cleanRoot } from './lib/runTools.mjs'
 
 
 describe('once', function() {
+
+    //fdRoot, 本檔測試資料夾
+    let fdRoot = './test/_tmp/once'
+
+    after(function() {
+        cleanRoot(fdRoot)
+    })
 
     let test = async() => {
 
         let ms = []
 
-        //tag
-        let tag = `_once`
-
         //srv, 假HTTP伺服器, 供funAdd下載地震圖檔, port給0由系統指派, 避免平行測試時衝突
         let srv = await fakeWebServer()
 
         //fdTagRemove
-        let fdTagRemove = `./${tag}_tagRemove`
+        let fdTagRemove = `${fdRoot}/tagRemove`
         w.fsCleanFolder(fdTagRemove)
 
         //fdDwAttime
-        let fdDwAttime = `./${tag}_dwAttime`
+        let fdDwAttime = `${fdRoot}/dwAttime`
         w.fsCleanFolder(fdDwAttime)
 
         //fdDwCurrent
-        let fdDwCurrent = `./${tag}_dwCurrent`
+        let fdDwCurrent = `${fdRoot}/dwCurrent`
         w.fsCleanFolder(fdDwCurrent)
 
         //fdResult
-        let fdResult = `./${tag}_result`
+        let fdResult = `${fdRoot}/result`
         w.fsCleanFolder(fdResult)
 
         //fdResultTemp
-        let fdResultTemp = `./${tag}_resultTemp`
+        let fdResultTemp = `${fdRoot}/resultTemp`
         w.fsCleanFolder(fdResultTemp)
 
         //fdTaskCpActualSrc
-        let fdTaskCpActualSrc = `./${tag}_taskCpActualSrc`
+        let fdTaskCpActualSrc = `${fdRoot}/taskCpActualSrc`
         w.fsCleanFolder(fdTaskCpActualSrc)
 
         //fdTaskCpSrc
-        let fdTaskCpSrc = `./${tag}_taskCpSrc`
+        let fdTaskCpSrc = `${fdRoot}/taskCpSrc`
         w.fsCleanFolder(fdTaskCpSrc)
 
         //eqs, 圖檔網址指向假伺服器
@@ -239,7 +245,7 @@ describe('once', function() {
     it('test once: dayStart無效時拋錯', async () => {
         let r = await callInvalid('dayStart')
         let rr = vsInvalid.map(() => {
-            return `dayStart is not a valid day, must be YYYY-MM-DD`
+            return `invalid dayStart: must be a valid day in YYYY-MM-DD`
         })
         assert.strict.deepEqual(r, rr)
     })
@@ -247,7 +253,7 @@ describe('once', function() {
     it('test once: dayEnd無效時拋錯', async () => {
         let r = await callInvalid('dayEnd')
         let rr = vsInvalid.map(() => {
-            return `dayEnd is not a valid day, must be YYYY-MM-DD`
+            return `invalid dayEnd: must be a valid day in YYYY-MM-DD`
         })
         assert.strict.deepEqual(r, rr)
     })

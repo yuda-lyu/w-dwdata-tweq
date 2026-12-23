@@ -1,3 +1,4 @@
+import './netGuard.mjs'
 /**
  * 預設處理函數測試之共用工具: 工作資料夾夾具、執行一輪偵測、fs替身與連結(各測試結束後由restoreAll還原與拆除)、結果讀取與預期紀錄
  */
@@ -5,6 +6,7 @@ import fs from 'fs'
 import path from 'path'
 import util from 'util'
 import crypto from 'crypto'
+import { fileURLToPath } from 'url'
 import { spawnSync } from 'child_process'
 import { mock } from 'node:test'
 import _ from 'lodash-es'
@@ -84,12 +86,13 @@ let restoreAll = () => {
 }
 
 
-//cleanRoot, 刪除測試資料夾, test/_tmp為空時一併刪除
+//cleanRoot, 刪除測試資料夾, test/_tmp為空時一併刪除; 平行執行時他檔可能同時刪除test/_tmp或於其內建立資料夾, 故刪不掉(非空、已不存在等)即留給最後結束之檔刪除
 let cleanRoot = (fdRoot) => {
     fs.rmSync(fdRoot, { recursive: true, force: true })
-    if (fs.existsSync('./test/_tmp') && fs.readdirSync('./test/_tmp').length === 0) {
+    try {
         fs.rmdirSync('./test/_tmp')
     }
+    catch (err) {}
 }
 
 
@@ -452,6 +455,14 @@ let idsCalled = (r, mode) => {
 }
 
 
+//runWiring, 以子行程執行wiringChild.mjs之指定情境, 回傳本套件交給下游替身之值; base為該情境之測試資料夾
+let runWiring = (scene, base) => {
+    let r = spawnSync(process.execPath, [fileURLToPath(new URL('./wiringChild.mjs', import.meta.url)), scene, base], { windowsHide: true, encoding: 'utf8', timeout: 60000 })
+    assert.strict.deepEqual(r.status, 0, r.stderr)
+    return JSON.parse(r.stdout)
+}
+
+
 export {
     dayStart,
     dayEnd,
@@ -488,5 +499,6 @@ export {
     resOf,
     idsCalled,
     getRow,
-    useCwa
+    useCwa,
+    runWiring
 }

@@ -1,9 +1,81 @@
+import './lib/netGuard.mjs'
+import http from 'http'
 import _ from 'lodash-es'
 import assert from 'assert'
+import { mock } from 'node:test'
 import downloadEqs from '../src/downloadEqs.mjs'
 
 
 describe('downloadEqs', function() {
+
+    //規格(sgud/rule/rulebook.md第6節R-NET-01): 單次請求帶AbortSignal.timeout(60000), 含讀取回應本文; 逾時與其他下載失敗相同(輸出console後resolve null)
+    //servers, 逾時測試建立之伺服器, 測試後關閉
+    let servers = []
+
+    afterEach(async function() {
+        for (let close of servers.splice(0)) {
+            await close()
+        }
+    })
+
+    //callLocal, 以真fetch(轉至本機伺服器, 其餘參數原樣轉交)執行一次downloadEqs, 時限以150ms取代(正式碼之60000不變)
+    let callLocal = async(handler) => {
+        let sockets = new Set()
+        let srv = http.createServer(handler)
+        srv.on('connection', (s) => {
+            sockets.add(s)
+            s.on('close', () => sockets.delete(s))
+        })
+        await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve))
+        servers.push(async() => {
+            for (let s of sockets) {
+                s.destroy()
+            }
+            await new Promise((resolve) => srv.close(resolve))
+        })
+        let fetchOri = globalThis.fetch
+        globalThis.fetch = (url, o) => fetchOri(`http://127.0.0.1:${srv.address().port}/`, o)
+        let limits = []
+        let timeoutOri = AbortSignal.timeout
+        let m = mock.method(AbortSignal, 'timeout', (v) => {
+            limits.push(v)
+            return timeoutOri.call(AbortSignal, 150)
+        })
+        let msConsole = []
+        let consoleLogOri = console.log
+        console.log = (e) => {
+            msConsole.push(e)
+        }
+        try {
+            let r = await Promise.race([
+                downloadEqs('2022-12-24', '2022-12-24'),
+                new Promise((resolve) => setTimeout(() => resolve('hang'), 8000).unref()),
+            ])
+            return { r, limits, msConsole }
+        }
+        finally {
+            globalThis.fetch = fetchOri
+            console.log = consoleLogOri
+            m.mock.restore()
+        }
+    }
+
+    it('test downloadEqs: 對端收了連線而不回應時於時限後resolve null並輸出逾時錯誤', async function() {
+        let v = await callLocal(() => {})
+        assert.strict.deepEqual(v.r, null)
+        assert.strict.deepEqual(v.limits, [60000])
+        assert.strict.deepEqual(v.msConsole.map((e) => e.name), ['TimeoutError'])
+    })
+
+    it('test downloadEqs: 回了標頭後本文停住時亦於時限後resolve null', async function() {
+        let v = await callLocal((req, res) => {
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.write('{"data":[')
+        })
+        assert.strict.deepEqual(v.r, null)
+        assert.strict.deepEqual(v.limits, [60000])
+        assert.strict.deepEqual(v.msConsole.map((e) => e.name), ['TimeoutError'])
+    })
 
     //call, 攔截fetch執行一次downloadEqs, 回傳所送出之請求與downloadEqs之回傳值
     let call = async(dayStart, dayEnd, opt = {}) => {
@@ -163,7 +235,7 @@ describe('downloadEqs', function() {
             rs.push({ msg: _.get(o, 'err.message', ''), num: _.size(o.reqs) })
         }
         let rr = vsInvalid.map(() => {
-            return { msg: `dayStart is not a valid day, must be YYYY-MM-DD`, num: 0 }
+            return { msg: `invalid dayStart: must be a valid day in YYYY-MM-DD`, num: 0 }
         })
         assert.strict.deepEqual(rs, rr)
     })
@@ -175,7 +247,7 @@ describe('downloadEqs', function() {
             rs.push({ msg: _.get(o, 'err.message', ''), num: _.size(o.reqs) })
         }
         let rr = vsInvalid.map(() => {
-            return { msg: `dayEnd is not a valid day, must be YYYY-MM-DD`, num: 0 }
+            return { msg: `invalid dayEnd: must be a valid day in YYYY-MM-DD`, num: 0 }
         })
         assert.strict.deepEqual(rs, rr)
     })

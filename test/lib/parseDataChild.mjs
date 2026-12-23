@@ -1,3 +1,4 @@
+import './netGuard.mjs'
 /**
  * 子行程: 以環境變數TZ指定之時區執行parseData
  *

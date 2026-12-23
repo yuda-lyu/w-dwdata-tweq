@@ -1,9 +1,11 @@
+import './lib/netGuard.mjs'
 import fs from 'fs'
 import _ from 'lodash-es'
 import assert from 'assert'
+import WDwdataTweq from '../src/WDwdataTweq.mjs'
 import fakeWebServer from './lib/fakeWebServer.mjs'
 import genEq, { eq114115, eq114116, eq114116m } from './lib/genEqs.mjs'
-import { treeOfPics, restoreAll, cleanRoot, initFolders, readHash, run, failedOf, funDownloadOf, getRow, useCwa } from './lib/runTools.mjs'
+import { dayStart, dayEnd, treeOfPics, restoreAll, cleanRoot, initFolders, readHash, run, failedOf, funDownloadOf, getRow, useCwa } from './lib/runTools.mjs'
 
 
 //規格(sgud/rule/rulebook.md第3節R-FSE-07): 預設funRemove、funAdd與funModify組出結果資料夾路徑前, 主鍵值字串化後須非空、非'.'與'..'、不含'/'、反斜線與NUL,
@@ -16,6 +18,7 @@ describe('itemId', function() {
     //fdRoot, 本檔測試資料夾
     let fdRoot = './test/_tmp/itemId'
 
+    let msgOverlap = 'invalid working folders: they must not be the same or contain one another'
     let msgName = 'invalid primary key value: must be a single file or folder name'
     let msgInside = 'invalid primary key value: result folder must be strictly inside fdResult'
 
@@ -401,8 +404,10 @@ describe('itemId', function() {
         assert.strict.deepEqual(rs, rs.map(() => msgName))
     })
 
-    it('test itemId: hasOverlap僅於兩資料夾相同或互相包含時為true(以path.relative判定, 不比字串前綴)', async function() {
-        let { default: chkPath } = await import('../src/chkPath.mjs')
+    it('test itemId: fdResult與fdDwAttime僅於相同或互相包含時被拒(依實際位置判定, 不比字串前綴), 兩方向皆驗', async function() {
+        //base之下為兩受檢路徑之相對基準, 另五個資料夾置於base之外(other)互不重疊, 使拒絕與否只由受檢之兩路徑決定
+        let base = `${fdRoot}/overlapCases/base`
+        let other = `${fdRoot}/overlapCases/other`
         let cases = [
             ['./r', './r', true],
             ['./r', './r/', true],
@@ -415,13 +420,42 @@ describe('itemId', function() {
             ['./r', './r2', false],
             ['./r', './r/../r2/a', false],
             ['./r', './r2/..a', false],
-            ['./x\0/../data', './data/cur', true], //路徑中經'..'消去之段不影響判定
-            ['./data', './x\0/../data/cur', true],
         ]
-        let r = cases.map(([a, b]) => [a, b, chkPath.hasOverlap([a, b])])
-        assert.strict.deepEqual(r, cases)
-        let rReverse = cases.map(([a, b]) => [a, b, chkPath.hasOverlap([b, a])])
-        assert.strict.deepEqual(rReverse, cases)
+        //join, 保留尾端分隔與..之字面寫法(path.join會抹除)
+        let join = (v) => `${base}/${v}`
+        let check = async(a, b) => {
+            fs.rmSync(`${fdRoot}/overlapCases`, { recursive: true, force: true })
+            let fds = _.fromPairs(_.map(['fdTagRemove', 'fdDwCurrent', 'fdResultTemp', 'fdTaskCpActualSrc', 'fdTaskCpSrc'], (k) => [k, `${other}/${k}`]))
+            let ev = null
+            try {
+                ev = await WDwdataTweq(dayStart, dayEnd, { ...fds, fdResult: join(a), fdDwAttime: join(b), useShowLog: false, funDownload: async() => [] })
+            }
+            catch (err) {
+                return { rejected: true, msg: err.message, created: fs.existsSync(`${fdRoot}/overlapCases`) }
+            }
+            await new Promise((resolve) => ev.on('end', resolve))
+            return { rejected: false, msg: '', created: true }
+        }
+        let want = (hit) => {
+            return hit
+                ? { rejected: true, msg: msgOverlap, created: false }
+                : { rejected: false, msg: '', created: true }
+        }
+        for (let [a, b, hit] of cases) {
+            assert.strict.deepEqual([a, b, await check(a, b)], [a, b, want(hit)])
+            assert.strict.deepEqual([b, a, await check(b, a)], [b, a, want(hit)])
+        }
+        fs.rmSync(`${fdRoot}/overlapCases`, { recursive: true, force: true })
+    })
+
+    it('test itemId: 路徑段含NUL字元之資料夾設定由選項檢測拒絕, 不因經..消去而放行, 亦不建立資料夾', async function() {
+        let base = `${fdRoot}/nulCases`
+        let fds = _.fromPairs(_.map(['fdTagRemove', 'fdDwAttime', 'fdDwCurrent', 'fdResult', 'fdResultTemp', 'fdTaskCpActualSrc', 'fdTaskCpSrc'], (k) => [k, `${base}/${k}`]))
+        for (let k of ['fdDwAttime', 'fdResult']) {
+            let v = `${base}/x\0/../data/cur`
+            await assert.rejects(WDwdataTweq(dayStart, dayEnd, { ...fds, [k]: v, useShowLog: false, funDownload: async() => [] }), { message: `invalid opt.${k}: must not contain a NUL character` })
+        }
+        assert.strict.deepEqual(fs.existsSync(base), false)
     })
 
     it('test itemId: 主鍵值合格而組出之路徑不在fdResult內時(fdResult為磁碟機相對路徑)以固定訊息拋錯', async function() {

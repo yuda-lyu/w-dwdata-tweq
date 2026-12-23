@@ -1,3 +1,4 @@
+import './lib/netGuard.mjs'
 import fs from 'fs'
 import path from 'path'
 import _ from 'lodash-es'
@@ -169,27 +170,32 @@ describe('renew', function() {
             assert.strict.deepEqual([fds.fdResult, fds.fdResultTemp].map((v) => fs.lstatSync(v).isSymbolicLink()), [true, true])
         })
 
-        it('test renew: fdResultTemp無法建立時, 該項列failed、舊結果不變且不下載', async function() {
+        //occupyAfterBuild, 建構通過後(funDownload內)以檔案占住fd, 使其於處理該項時無法建立
+        let occupyAfterBuild = (fds, fd, eq) => {
+            return async() => {
+                fs.rmdirSync(fd)
+                fs.writeFileSync(fd, 'occupied', 'utf8')
+                return funDownloadOf(fds, eq)()
+            }
+        }
+
+        it('test renew: 建構後fdResultTemp無法建立時, 該項列failed、舊結果不變且不下載', async function() {
             let fds = initModify('tempOccupied')
-            fs.rmdirSync(fds.fdResultTemp)
-            fs.writeFileSync(fds.fdResultTemp, 'occupied', 'utf8')
             let before = readHash(fds.fdResult)
             let numReqs = srv.reqs.length
 
-            let r1 = await runCapture(fds, { funDownload: funDownloadOf(fds, genEq(srv.urlBase, eq114116m)) })
+            let r1 = await runCapture(fds, { funDownload: occupyAfterBuild(fds, fds.fdResultTemp, genEq(srv.urlBase, eq114116m)) })
             assert.strict.deepEqual(r1.res, resOf({ failed: failedOf('modify', idB) }))
             assert.strict.deepEqual(readHash(fds.fdResult), before)
             assert.strict.deepEqual(srv.reqs.length, numReqs)
             assertFixedErr(r1.errs, 'failed to create temp folder', 'EEXIST', idB)
         })
 
-        it('test renew: fdResult無法建立時, 該項列failed且不下載', async function() {
+        it('test renew: 建構後fdResult無法建立時, 該項列failed且不下載', async function() {
             let fds = initFolders(`${fdRoot}/resultOccupied`)
-            fs.rmdirSync(fds.fdResult)
-            fs.writeFileSync(fds.fdResult, 'occupied', 'utf8')
             let numReqs = srv.reqs.length
 
-            let r1 = await runCapture(fds, { funDownload: funDownloadOf(fds, genEq(srv.urlBase, eq114116)) })
+            let r1 = await runCapture(fds, { funDownload: occupyAfterBuild(fds, fds.fdResult, genEq(srv.urlBase, eq114116)) })
             assert.strict.deepEqual(r1.res, resOf({ failed: failedOf('add', idB) }))
             assert.strict.deepEqual(srv.reqs.length, numReqs)
             assertFixedErr(r1.errs, 'failed to create result folder', 'EEXIST', idB)
