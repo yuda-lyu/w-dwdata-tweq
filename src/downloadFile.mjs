@@ -2,6 +2,7 @@ import get from 'lodash-es/get.js'
 import pmRetry from 'wsemi/src/pmRetry.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import fsWriteBufferAtomic from 'wsemi/src/fsWriteBufferAtomic.mjs'
+import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
 
 
 //MAX_ATTEMPTS, 最多嘗試次數(含首次)
@@ -16,26 +17,6 @@ let DELAY_MS = 1000
 let TIMEOUT_MS = 60000
 
 
-let core = async (url, fp) => {
-
-    //fetch, 逾時訊號亦涵蓋回應本文之讀取
-    let res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) })
-
-    //check
-    if (!res.ok) {
-        throw new Error(`can not download file, status[${res.status}]: ${res.statusText}`)
-    }
-
-    //buffer
-    let arrayBuffer = await res.arrayBuffer()
-    let buffer = Buffer.from(arrayBuffer)
-
-    //writeFile, 原子寫入(同資料夾暫存檔再改名), 失敗時不留半份檔; 上層資料夾須已存在
-    chkFsResult(fsWriteBufferAtomic(fp, buffer, { createParent: false }), 'failed to write file')
-
-}
-
-
 //hideUrl, fetch於網址不能解析或帶帳密時之錯誤訊息含完整網址(含查詢字串), 改固定訊息
 let hideUrl = (err, url) => {
     if (String(get(err, 'message')).includes(String(url))) {
@@ -45,15 +26,38 @@ let hideUrl = (err, url) => {
 }
 
 
+//attempt, 單次嘗試, 失敗時於console輸出一列固定訊息後拋錯: 回應非2xx者帶狀態碼, 其他帶錯誤類別與代碼(同downloadEqs)
 let attempt = async (url, fp) => {
+
+    //status, 回應非2xx時之HTTP狀態碼
+    let status = null
+
     try {
-        await core(url, fp)
+
+        //fetch, 逾時訊號亦涵蓋回應本文之讀取
+        let res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+
+        //check, fetch於非2xx時不拋錯, 須自行檢查
+        if (!res.ok) {
+            status = res.status
+            throw new Error(`can not download file, status[${res.status}]: ${res.statusText}`)
+        }
+
+        //buffer
+        let arrayBuffer = await res.arrayBuffer()
+        let buffer = Buffer.from(arrayBuffer)
+
+        //writeFile, 原子寫入(同資料夾暫存檔再改名), 失敗時不留半份檔; 上層資料夾須已存在
+        chkFsResult(fsWriteBufferAtomic(fp, buffer, { createParent: false }), 'failed to write file')
+
     }
     catch (err) {
-        let errHide = hideUrl(err, url)
-        console.log(errHide)
-        throw errHide
+        //不印原錯誤物件: 其堆疊帶本機路徑, 連線錯誤帶對端位址, 網址不能解析者帶完整網址
+        let brief = status === null ? ` ${getDiagBriefErr(err, { format: 'text', nested: ['cause'], types: ['DOMException'] })}` : `, status[${status}]`
+        console.log(`can not download file${brief}`)
+        throw hideUrl(err, url)
     }
+
 }
 
 

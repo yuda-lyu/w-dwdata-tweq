@@ -9,6 +9,7 @@ import downloadEqs from '../src/downloadEqs.mjs'
 describe('downloadEqs', function() {
 
     //規格(sgud/rule/rulebook.md第6節R-NET-01): 單次請求帶AbortSignal.timeout(60000), 含讀取回應本文; 逾時與其他下載失敗相同(輸出console後resolve null)
+    //輸出為一列固定訊息: 非2xx帶狀態碼, 其他帶錯誤類別與代碼; 不帶原錯誤物件、其訊息、回應內容與網址
     //servers, 逾時測試建立之伺服器, 測試後關閉
     let servers = []
 
@@ -64,7 +65,25 @@ describe('downloadEqs', function() {
         let v = await callLocal(() => {})
         assert.strict.deepEqual(v.r, null)
         assert.strict.deepEqual(v.limits, [60000])
-        assert.strict.deepEqual(v.msConsole.map((e) => e.name), ['TimeoutError'])
+        assert.strict.deepEqual(v.msConsole, ['can not download eqs (DOMException)'])
+    })
+
+    it('test downloadEqs: 回應非JSON時resolve null, 輸出只帶錯誤類別而不帶回應內容', async function() {
+        let v = await callLocal((req, res) => {
+            res.writeHead(200, { 'Content-Type': 'text/html' })
+            res.end('<html>body-7788</html>')
+        })
+        assert.strict.deepEqual(v.r, null)
+        assert.strict.deepEqual(v.msConsole, ['can not download eqs (SyntaxError)'])
+    })
+
+    it('test downloadEqs: 連線中斷時resolve null, 輸出只帶錯誤類別與代碼而不帶位址', async function() {
+        let v = await callLocal((req) => {
+            req.socket.destroy()
+        })
+        assert.strict.deepEqual(v.r, null)
+        assert.strict.deepEqual(v.msConsole.length, 1)
+        assert.match(v.msConsole[0], /^can not download eqs \(TypeError (UND_ERR_SOCKET|ECONNRESET)\)$/)
     })
 
     it('test downloadEqs: 回了標頭後本文停住時亦於時限後resolve null', async function() {
@@ -74,7 +93,7 @@ describe('downloadEqs', function() {
         })
         assert.strict.deepEqual(v.r, null)
         assert.strict.deepEqual(v.limits, [60000])
-        assert.strict.deepEqual(v.msConsole.map((e) => e.name), ['TimeoutError'])
+        assert.strict.deepEqual(v.msConsole, ['can not download eqs (DOMException)'])
     })
 
     //call, 攔截fetch執行一次downloadEqs, 回傳所送出之請求與downloadEqs之回傳值
@@ -203,12 +222,12 @@ describe('downloadEqs', function() {
         let r = {
             r: v.r,
             err: v.err,
-            msg: _.get(v.msConsole, [0, 0, 'message'], ''),
+            msConsole: v.msConsole,
         }
         let rr = {
             r: null,
             err: null,
-            msg: 'can not download eqs, status[500]: Internal Server Error',
+            msConsole: [['can not download eqs, status[500]']],
         }
         assert.strict.deepEqual(r, rr)
     })

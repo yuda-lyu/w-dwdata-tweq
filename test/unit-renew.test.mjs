@@ -113,13 +113,14 @@ describe('renew', function() {
             let fds = initModify('modifyPlace')
             let fd = `${fds.fdResult}/${idB}`
             let before = readHash(fds.fdResult)
-            let m = mockFail('renameSync', (a, b) => /[\\/]new$/.test(a) && isPath(b, fd), 'EPERM', 1)
+            let m = mockFail('renameSync', (a, b) => /[\\/]new$/.test(a) && isPath(b, fd), 'EPERM')
 
             let r1 = await runModify(fds, srv)
-            assert.strict.deepEqual(m.hit(), 1)
+            assert.strict.deepEqual(m.hit(), 4, '首次加重試3次')
             assertModifyFail(fds, r1, before)
             assert.strict.deepEqual(r1.evs, evsItemFail('modify', idB, 'failed to replace result folder'))
 
+            m.restore()
             let r2 = await runModify(fds, srv)
             assertModifyOk(fds, r2)
         })
@@ -302,6 +303,10 @@ describe('renew', function() {
         //isCross, 改名之兩端分屬fdTemp與fdResult
         let isCross = (c) => (a, b) => (isUnder(a, c.fdTemp) && isUnder(b, c.fdResult)) || (isUnder(a, c.fdResult) && isUnder(b, c.fdTemp))
 
+        //isPlace、isRestore, 新內容就位(自暫存之new)與舊內容移回(自暫存之old)之改名; part有給時來源路徑另須含之
+        let isPlace = (c, part = '') => (a, b) => /[\\/]new$/.test(a) && a.includes(part) && isPath(b, c.fd)
+        let isRestore = (c, part = '') => (a, b) => /[\\/]old$/.test(a) && a.includes(part) && isPath(b, c.fd)
+
         //oldOnly, 舊結果資料夾內之內容
         let oldOnly = (c) => c.before.filter((v) => v.startsWith(`${name}/`) && v !== `${name}/`).map((v) => v.slice(name.length + 1))
 
@@ -424,23 +429,104 @@ describe('renew', function() {
 
         it('test renew: 舊內容無法移開時舊內容不變', async function() {
             let c = init('moveOld')
-            mockFail('renameSync', c.fd, 'EPERM')
+            let m = mockFail('renameSync', c.fd, 'EPERM')
             assertKeepOld(c, await call(c), 'failed to replace result folder', 'EPERM')
+            assert.strict.deepEqual(m.hit(), 4, '首次加重試3次')
         })
 
         it('test renew: 新內容無法就位時舊內容移回', async function() {
             let c = init('place')
-            mockFail('renameSync', (a, b) => isPath(b, c.fd), 'EACCES', 1)
+            let m = mockFail('renameSync', isPlace(c), 'EACCES')
             assertKeepOld(c, await call(c), 'failed to replace result folder', 'EACCES')
+            assert.strict.deepEqual(m.hit(), 4, '首次加重試3次')
+        })
+
+        it('test renew: 舊內容內之檔案短暫被開著而無法移開時, 重試後替換成功', async function() {
+            let c = init('moveOldBrief')
+            let h = fs.openSync(`${c.fd}/old.txt`, 'r')
+            let codes = []
+            let renameOri = fs.renameSync
+            addUndo(() => {
+                fs.renameSync = renameOri
+                if (h !== null) {
+                    fs.closeSync(h)
+                }
+            })
+            //首次改名失敗後即關閉該檔, 不以時間對賭
+            fs.renameSync = (...args) => {
+                try {
+                    return renameOri.apply(fs, args)
+                }
+                catch (err) {
+                    codes.push(err.code)
+                    if (h !== null) {
+                        fs.closeSync(h)
+                        h = null
+                    }
+                    throw err
+                }
+            }
+            assertOk(c, await call(c))
+            if (process.platform === 'win32') {
+                assert.strict.deepEqual(codes.length, 1, '前提: 首次改名須因檔案被開著而失敗')
+                assert.ok(['EPERM', 'EBUSY', 'EACCES'].includes(codes[0]))
+            }
+        })
+
+        it('test renew: 新內容就位時短暫遭拒, 重試後替換成功', async function() {
+            for (let hasOld of [true, false]) {
+                let c = init(`placeBrief${hasOld}`, hasOld)
+                let m = mockFail('renameSync', isPlace(c), 'EBUSY', 2)
+                assertOk(c, await call(c))
+                assert.strict.deepEqual(m.hit(), 2)
+                m.restore()
+            }
+        })
+
+        it('test renew: 新內容無法就位而舊內容移回時短暫遭拒, 重試後移回原處, 不判為移回失敗', async function() {
+            let c = init('restoreBrief')
+            let mp = mockFail('renameSync', isPlace(c), 'EACCES')
+            let mr = mockFail('renameSync', isRestore(c), 'EPERM', 2)
+            assertKeepOld(c, await call(c), 'failed to replace result folder', 'EACCES')
+            assert.strict.deepEqual([mp.hit(), mr.hit()], [4, 2])
         })
 
         it('test renew: 舊內容亦無法移回時拋出移回失敗, 舊內容保留於暫存資料夾', async function() {
             let c = init('restoreFail')
-            let m = mockFail('renameSync', (a, b) => isPath(b, c.fd), 'EPERM', 2)
+            let mp = mockFail('renameSync', isPlace(c), 'EACCES')
+            let mr = mockFail('renameSync', isRestore(c), 'EPERM')
             let err = await call(c)
-            assert.strict.deepEqual(m.hit(), 2)
+            assert.strict.deepEqual([mp.hit(), mr.hit()], [4, 4], '就位與移回各為首次加重試3次')
             assertFixedErr([err], 'failed to restore result folder', 'EPERM', name)
             assert.strict.deepEqual(readTree(c.fdResult), [])
+            let kept = fs.readdirSync(c.fdTemp)
+            assert.strict.deepEqual(kept.length, 1)
+            assert.strict.deepEqual(readHash(`${c.fdTemp}/${kept[0]}/old`), oldOnly(c))
+        })
+
+        //就位與移回皆不得覆蓋其間由他方建立之資料夾(改名不給overwrite); 兩者皆因該資料夾已存在而失敗, 故舊內容保留於暫存資料夾
+        it('test renew: 舊內容移開後、新內容就位前目標又出現實體資料夾時, 不覆蓋該資料夾, 本次失敗而舊內容保留於暫存資料夾', async function() {
+            let c = init('placeAppeared')
+            let num = 0
+            let renameOri = fs.renameSync
+            addUndo(() => {
+                fs.renameSync = renameOri
+            })
+            //舊內容移開之改名完成後, 隨即由他方建立同名資料夾並放入一檔
+            fs.renameSync = (...args) => {
+                renameOri.apply(fs, args)
+                if (num === 0 && isPath(args[0], c.fd)) {
+                    num++
+                    fs.mkdirSync(c.fd)
+                    fs.writeFileSync(`${c.fd}/other.txt`, 'other', 'utf8')
+                }
+            }
+            let err = await call(c)
+            assert.strict.deepEqual(num, 1)
+            assert.ok(err !== null, '應失敗')
+            assertFixedErr([err], 'failed to restore result folder', undefined, name)
+            assert.strict.deepEqual(readTree(c.fdResult), [`${name}/`, `${name}/other.txt`])
+            assert.strict.deepEqual(fs.readFileSync(`${c.fd}/other.txt`, 'utf8'), 'other')
             let kept = fs.readdirSync(c.fdTemp)
             assert.strict.deepEqual(kept.length, 1)
             assert.strict.deepEqual(readHash(`${c.fdTemp}/${kept[0]}/old`), oldOnly(c))
@@ -451,10 +537,18 @@ describe('renew', function() {
                 let c = init(`cross${hasOld}`, hasOld)
                 let m = mockFail('renameSync', isCross(c), 'EXDEV')
                 let err = await call(c)
-                assert.ok(m.hit() >= 1, '替身須實際被呼叫')
+                assert.strict.deepEqual(m.hit(), 1, '跨磁碟不重試')
                 assertOk(c, err)
                 m.restore()
             }
+        })
+
+        it('test renew: 跨磁碟時自fd旁就位短暫遭拒, 重試後替換成功', async function() {
+            let c = init('crossPlaceBrief')
+            mockFail('renameSync', isCross(c), 'EXDEV')
+            let m = mockFail('renameSync', isPlace(c, '.tmp-'), 'EBUSY', 2)
+            assertOk(c, await call(c))
+            assert.strict.deepEqual(m.hit(), 2)
         })
 
         it('test renew: 跨磁碟時複製失敗, 舊內容不變且不遺留暫存資料夾', async function() {
@@ -474,18 +568,19 @@ describe('renew', function() {
         it('test renew: 跨磁碟時新內容無法就位, 舊內容移回且不遺留暫存資料夾', async function() {
             let c = init('crossPlace')
             mockFail('renameSync', isCross(c), 'EXDEV')
-            let m = mockFail('renameSync', (a, b) => a.includes('.tmp-') && isPath(b, c.fd), 'EBUSY', 1)
+            let m = mockFail('renameSync', isPlace(c, '.tmp-'), 'EBUSY')
             let err = await call(c)
-            assert.strict.deepEqual(m.hit(), 1)
+            assert.strict.deepEqual(m.hit(), 4, '首次加重試3次')
             assertKeepOld(c, err, 'failed to replace result folder', 'EBUSY')
         })
 
         it('test renew: 跨磁碟時舊內容亦無法移回, 舊內容保留於fd旁之暫存資料夾', async function() {
             let c = init('crossRestore')
             mockFail('renameSync', isCross(c), 'EXDEV')
-            let m = mockFail('renameSync', (a, b) => a.includes('.tmp-') && isPath(b, c.fd), 'EPERM', 2)
+            let mp = mockFail('renameSync', isPlace(c, '.tmp-'), 'EACCES')
+            let mr = mockFail('renameSync', isRestore(c, '.tmp-'), 'EPERM')
             let err = await call(c)
-            assert.strict.deepEqual(m.hit(), 2)
+            assert.strict.deepEqual([mp.hit(), mr.hit()], [4, 4], '就位與移回各為首次加重試3次')
             assertFixedErr([err], 'failed to restore result folder', 'EPERM', name)
             let kept = fs.readdirSync(c.fdResult)
             assert.strict.deepEqual(kept.length, 1)

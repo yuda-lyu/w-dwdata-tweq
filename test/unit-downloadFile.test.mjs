@@ -12,6 +12,7 @@ import { addUndo, restoreAll, cleanRoot, runWiring } from './lib/runTools.mjs'
 //2. 最多3次嘗試, 兩次之間等1000毫秒, 成功即返回不再等待
 //3. 寫檔為原子寫入(暫存檔改名), 失敗時不留半份檔亦不留暫存檔; 不建立上層資料夾
 //4. reject最後一次嘗試之原錯誤; fetch於網址不能解析或帶帳密時之錯誤訊息含完整網址, 改固定訊息
+//5. 每次嘗試失敗於console輸出一列固定訊息: 非2xx帶狀態碼, 其他帶錯誤類別與代碼; 不帶原錯誤物件、其訊息、statusText、位址、本機路徑與網址
 //全部使用本機假伺服器(listen(0)), 不連外部網站
 describe('downloadFile', function() {
 
@@ -50,7 +51,7 @@ describe('downloadFile', function() {
         res.end(body)
     }
 
-    //logs, console.log輸出
+    //logs, 各次console.log之全部引數
     let logs = []
 
     //waits, 本測試期間呼叫之setTimeout延遲值
@@ -76,8 +77,8 @@ describe('downloadFile', function() {
         fs.rmSync(fdRoot, { recursive: true, force: true })
         fs.mkdirSync(fdRoot, { recursive: true })
         let consoleLogOri = console.log
-        console.log = (v) => {
-            logs.push(v)
+        console.log = (...args) => {
+            logs.push(args)
         }
         let setTimeoutOri = globalThis.setTimeout
         globalThis.setTimeout = (f, ms, ...args) => {
@@ -105,6 +106,17 @@ describe('downloadFile', function() {
     let numWaits = () => waits.filter((v) => v === 1000).length
 
     let msgOf = async(p) => p.then(() => null, (e) => e)
+
+    //logs3, 3次嘗試皆因同一原因失敗時之輸出, brief為錯誤類別與代碼之摘要
+    let logs3 = (brief) => [1, 2, 3].map(() => [`can not download file ${brief}`])
+
+    //assertLogsCode, 3次嘗試各輸出一列, 錯誤類別為errType而代碼為codes之一(連線中斷之代碼依時機而異)
+    let assertLogsCode = (errType, codes) => {
+        assert.strict.deepEqual(logs.length, 3)
+        for (let args of logs) {
+            assert.ok(codes.some((c) => args.length === 1 && args[0] === `can not download file (${errType} ${c})`), JSON.stringify(args))
+        }
+    }
 
     it('test downloadFile: 成功即返回, 不等待不重試, 寫入完整內容且不留暫存檔', async function() {
         let srv = await serve(ok)
@@ -135,7 +147,7 @@ describe('downloadFile', function() {
         await downloadFile(`${srv.url}/a.png`, `${fdRoot}/a.png`)
         assert.strict.deepEqual(srv.reqs.length, 3)
         assert.strict.deepEqual(numWaits(), 2)
-        assert.strict.deepEqual(logs.map((e) => e.message), ['can not download file, status[500]: Internal Server Error', 'can not download file, status[500]: Internal Server Error'])
+        assert.strict.deepEqual(logs, [['can not download file, status[500]'], ['can not download file, status[500]']])
         assert.strict.deepEqual(fs.readFileSync(`${fdRoot}/a.png`), body)
     })
 
@@ -149,7 +161,7 @@ describe('downloadFile', function() {
         assert.strict.deepEqual(err instanceof Error, true)
         assert.strict.deepEqual(srv.reqs.length, 3)
         assert.strict.deepEqual(numWaits(), 2)
-        assert.strict.deepEqual(logs.length, 3)
+        assert.strict.deepEqual(logs, [['can not download file, status[401]'], ['can not download file, status[402]'], ['can not download file, status[403]']])
         assert.ok(!err.message.includes('SECRET'))
         assert.strict.deepEqual(fs.readdirSync(fdRoot), [])
     })
@@ -166,6 +178,18 @@ describe('downloadFile', function() {
         assert.strict.deepEqual(srv.reqs.length, 3)
         assert.strict.deepEqual(fs.readFileSync(`${fdRoot}/a.png`, 'utf8'), 'old')
         assert.strict.deepEqual(fs.readdirSync(fdRoot), ['a.png'])
+        assertLogsCode('TypeError', ['UND_ERR_SOCKET', 'ECONNRESET'])
+    })
+
+    it('test downloadFile: 連線未回應即中斷時, 每次嘗試之輸出只帶錯誤類別與代碼而不帶位址與網址, reject原錯誤', async function() {
+        let srv = await serve((req) => {
+            req.socket.destroy()
+        })
+        let err = await msgOf(downloadFile(`${srv.url}/a.png?token=SECRET`, `${fdRoot}/a.png`))
+        assert.strict.deepEqual([err.name, err.message], ['TypeError', 'fetch failed'])
+        assert.strict.deepEqual(srv.reqs.length, 3)
+        assertLogsCode('TypeError', ['UND_ERR_SOCKET', 'ECONNRESET'])
+        assert.strict.deepEqual(fs.readdirSync(fdRoot), [])
     })
 
     it('test downloadFile: 寫檔中途失敗(磁碟滿)時既有檔案不變且不留半份檔與暫存檔', async function() {
@@ -186,6 +210,7 @@ describe('downloadFile', function() {
         assert.strict.deepEqual(fs.readdirSync(fdRoot), ['a.png'])
         assert.strict.deepEqual([err.message, err.code], ['failed to write file', 'ENOSPC'])
         assert.strict.deepEqual(srv.reqs.length, 3)
+        assert.strict.deepEqual(logs, logs3('(Error ENOSPC)'))
     })
 
     it('test downloadFile: 上層資料夾不存在時reject而不建立資料夾', async function() {
@@ -193,6 +218,8 @@ describe('downloadFile', function() {
         let err = await msgOf(downloadFile(`${srv.url}/a.png`, `${fdRoot}/missing/a.png`))
         assert.strict.deepEqual(err.message, 'failed to write file')
         assert.strict.deepEqual(fs.existsSync(`${fdRoot}/missing`), false)
+        assert.strict.deepEqual(err.code, undefined) //wsemi以固定說明字串回報(非系統錯誤), 故無代碼
+        assert.strict.deepEqual(logs, logs3('(Error)'))
     })
 
     it('test downloadFile: 目標為資料夾時reject固定訊息', async function() {
@@ -201,6 +228,7 @@ describe('downloadFile', function() {
         let err = await msgOf(downloadFile(`${srv.url}/a.png`, `${fdRoot}/a.png`))
         assert.strict.deepEqual(err.message, 'failed to write file')
         assert.strict.deepEqual(fs.statSync(`${fdRoot}/a.png`).isDirectory(), true)
+        assert.strict.deepEqual(logs, logs3('(Error)'))
     })
 
     it('test downloadFile: 對端收了連線而不回應時於單次時限後放棄, 3次後reject逾時錯誤', async function() {
@@ -212,6 +240,7 @@ describe('downloadFile', function() {
         ])
         assert.notStrictEqual(r, 'hang')
         assert.strict.deepEqual(r.name, 'TimeoutError')
+        assert.strict.deepEqual(logs, logs3('(DOMException)'))
         assert.strict.deepEqual(limits, [60000, 60000, 60000])
         assert.strict.deepEqual(srv.reqs.length, 3)
         assert.strict.deepEqual(fs.readdirSync(fdRoot), [])
@@ -229,18 +258,19 @@ describe('downloadFile', function() {
         ])
         assert.notStrictEqual(r, 'hang')
         assert.strict.deepEqual(r.name, 'TimeoutError')
+        assert.strict.deepEqual(logs, logs3('(DOMException)'))
         assert.strict.deepEqual(limits, [60000, 60000, 60000])
         assert.strict.deepEqual(srv.reqs.length, 3)
         assert.strict.deepEqual(fs.readdirSync(fdRoot), [])
     })
 
-    it('test downloadFile: 網址不能解析或帶帳密時錯誤訊息不含網址與查詢字串', async function() {
-        for (let url of ['http://[bad/x?key=SECRET', '/rel?key=SECRET', 'http://u:p@127.0.0.1:1/x?key=SECRET']) {
+    it('test downloadFile: 網址不能解析或帶帳密時錯誤訊息與輸出不含網址與查詢字串', async function() {
+        for (let [url, brief] of [['http://[bad/x?key=SECRET', '(TypeError ERR_INVALID_URL)'], ['/rel?key=SECRET', '(TypeError ERR_INVALID_URL)'], ['http://u:p@127.0.0.1:1/x?key=SECRET', '(TypeError)']]) {
             logs = []
             let err = await msgOf(downloadFile(url, `${fdRoot}/a.png`))
             assert.strict.deepEqual([url, err.message], [url, 'can not download file, invalid url'])
             assert.strict.deepEqual(err.cause, undefined)
-            assert.strict.deepEqual(logs.map((e) => e.message), ['can not download file, invalid url', 'can not download file, invalid url', 'can not download file, invalid url'])
+            assert.strict.deepEqual(logs, logs3(brief))
         }
         assert.strict.deepEqual(fs.readdirSync(fdRoot), [])
     })

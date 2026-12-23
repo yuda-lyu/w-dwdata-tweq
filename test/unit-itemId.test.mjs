@@ -5,13 +5,14 @@ import assert from 'assert'
 import WDwdataTweq from '../src/WDwdataTweq.mjs'
 import fakeWebServer from './lib/fakeWebServer.mjs'
 import genEq, { eq114115, eq114116, eq114116m } from './lib/genEqs.mjs'
-import { dayStart, dayEnd, treeOfPics, restoreAll, cleanRoot, initFolders, readHash, run, failedOf, funDownloadOf, getRow, useCwa } from './lib/runTools.mjs'
+import { dayStart, dayEnd, treeOfPics, restoreAll, cleanRoot, initFolders, readHash, run, failedOf, resOf, funDownloadOf, getRow, useCwa } from './lib/runTools.mjs'
 
 
 //規格(sgud/rule/rulebook.md第3節R-FSE-07): 預設funRemove、funAdd與funModify組出結果資料夾路徑前, 主鍵值字串化後須非空、非'.'與'..'、不含'/'、反斜線與NUL,
 //Windows另不得含冒號、< > " | ? *與控制字元(以wsemi之isFileName判定; 平台以參數注入, 預設執行平台; 尾端之點或空白與保留裝置名不另拒),
 //且組出之路徑須嚴格位於fdResult內; 不符者該項列failed(固定訊息, 不回顯主鍵值)、不動任何檔案、不下載圖檔; 正常主鍵值照舊
 //預設funDownload以同一口徑判定主鍵值, 不符者不寫任何檔而仍列入清單, 由逐項函數列failed, 本輪不取消
+//例外: 主鍵值不是非空字串或有限數字者於比對階段取消該輪, 不列入failed, 不呼叫任何處理函數
 //各案之fdResult置於夾具outer/mid之下, outer內另放置旁證檔案與資料夾
 describe('itemId', function() {
 
@@ -230,6 +231,20 @@ describe('itemId', function() {
         assert.strict.deepEqual(r2.res.failed, [])
         _.each(ids, (id) => {
             assert.strict.deepEqual(fs.existsSync(`${c.fds.fdResult}/${id}`), false)
+        })
+    })
+
+    _.each([['空字串', ''], ['null', null], ['undefined', undefined], ['NaN', NaN]], ([name, id], i) => {
+        it(`test itemId: 任一項主鍵值為${name}時於比對階段取消該輪, 該項不列入failed, 他項亦不處理, 不下載圖檔, fdResult與fdDwCurrent不變`, async function() {
+            let c = initCase(`refused-${i}`)
+            let before = readHash(c.fdOuter)
+            let numReqs = srv.reqs.length
+
+            let r = await run(c.fds, { funDownload: async() => [getItem('114118'), getItem(id)] })
+            assert.strict.deepEqual(r.res, resOf({ msgCancel: 'error at proc-compare' }))
+            assert.strict.deepEqual(readHash(c.fdOuter), before)
+            assert.strict.deepEqual(srv.reqs.length, numReqs)
+            assert.strict.deepEqual(r.current, {})
         })
     })
 

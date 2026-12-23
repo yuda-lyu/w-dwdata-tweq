@@ -4,7 +4,7 @@ import fs from 'fs'
 import path from 'path'
 import fsCopyFolder from 'wsemi/src/fsCopyFolder.mjs'
 import fsDeleteFolder from 'wsemi/src/fsDeleteFolder.mjs'
-import fsRenameFolder from 'wsemi/src/fsRenameFolder.mjs'
+import fsRenameFolderSafe from 'wsemi/src/fsRenameFolderSafe.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import getResultKind from './getResultKind.mjs'
 
@@ -43,6 +43,7 @@ let chkTarget = (fd) => {
 
 
 //swapFolder, 以fdNew替換fd: fd存在時先改名移至fdOld, 再把fdNew改名為fd, 後者失敗時把fdOld移回原處; 回傳wsemi之結果物件, 移回亦失敗時另帶lost為true(此時舊內容僅存於fdOld)
+//三次改名各於遇占用(資料夾內有檔案被開著等, EPERM、EBUSY、EACCES)時重試至多3次(fsRenameFolderSafe, 同步等待合計約0.3秒); 仍失敗才算該步失敗, 其他錯誤(如跨磁碟之EXDEV)不重試
 //fd之種類判不出者getResultKind拋錯, 不改名(當成不存在會直接改名而覆蓋)
 let swapFolder = (fdNew, fd, fdOld) => {
 
@@ -59,16 +60,16 @@ let swapFolder = (fdNew, fd, fdOld) => {
 
     //舊內容移開
     if (hasOld) {
-        let r = fsRenameFolder(fd, fdOld)
+        let r = fsRenameFolderSafe(fd, fdOld)
         if (r.error) {
             return r
         }
     }
 
     //新內容就位
-    let r = fsRenameFolder(fdNew, fd)
+    let r = fsRenameFolderSafe(fdNew, fd)
     if (r.error && hasOld) {
-        let rBack = fsRenameFolder(fdOld, fd)
+        let rBack = fsRenameFolderSafe(fdOld, fd)
         if (rBack.error) {
             return { error: rBack.error, lost: true }
         }

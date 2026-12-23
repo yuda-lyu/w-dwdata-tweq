@@ -215,13 +215,16 @@ describe('options', function() {
         })
 
         //effective, 以指定之timeToleranceRemove跑一輪: 前次數據eqA本次消失(另有eqB), 回傳fdTagRemove內之刪除tag(防抖啟用時新增tag以待容許時長, 不啟用時不建tag)
+        //防抖只延後移除觸發任務紀錄(R-OPT-04): 不論有無啟用, 偵測到缺漏之當輪即呼叫funRemove而刪除結果
         let effective = async(tag, v) => {
             let fds = initFolders(`${fdRoot}/${tag}`)
             let eqA = genEq('http://127.0.0.1:1', eq114115)
             let eqB = genEq('http://127.0.0.1:1', eq114116)
             seedCurrent(fds, eqA)
             seedResult(fds, eqA.id)
-            await run(fds, { funDownload: funDownloadOf(fds, eqB), funAdd: async() => {}, timeToleranceRemove: v })
+            let r = await run(fds, { funDownload: funDownloadOf(fds, eqB), funAdd: async() => {}, timeToleranceRemove: v })
+            assert.strict.deepEqual(r.res.success.remove, [eqA.id])
+            assert.strict.deepEqual(fs.existsSync(`${fds.fdResult}/${eqA.id}`), false)
             return fs.readdirSync(fds.fdTagRemove)
         }
 

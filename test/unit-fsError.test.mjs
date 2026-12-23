@@ -265,13 +265,13 @@ describe('fsError', function() {
             assert.strict.deepEqual(r2.result, treeOfPics(idB))
         })
 
-        it('test fsError: 結果資料夾不存在而新結果無法就位(一次性改名被拒)時, 該項列failed, 下輪成功', async function() {
+        it('test fsError: 結果資料夾不存在而新結果無法就位(改名持續被拒)時, 該項列failed, 排除後下輪成功', async function() {
             let fds = initFolders('modifyPlace')
             seedCurrent(fds, eqB)
-            let m = mockFail('renameSync', (a, b) => isPath(b, `${fds.fdResult}/${idB}`), 'EPERM', 1)
+            let m = mockFail('renameSync', (a, b) => isPath(b, `${fds.fdResult}/${idB}`), 'EPERM')
 
             let r1 = await runCapture(fds, { funDownload: funDownloadOf(fds, eqBm) })
-            assert.strict.deepEqual(m.hit(), 1)
+            assert.strict.deepEqual(m.hit(), 4, '首次加重試3次')
             assert.strict.deepEqual(r1.res, resOf({ failed: failedOf('modify', idB) }))
             assert.strict.deepEqual(r1.evs, evsItemFail('modify', idB, 'failed to replace result folder'))
             assert.strict.deepEqual(r1.current, { [idB]: eqB.ml })
@@ -279,6 +279,7 @@ describe('fsError', function() {
             assert.strict.deepEqual(readTree(fds.fdResultTemp), [])
             assertFixedErr(r1.errs, 'failed to replace result folder', 'EPERM', idB)
 
+            m.restore()
             let r2 = await run(fds, { funDownload: funDownloadOf(fds, eqBm) })
             assert.strict.deepEqual(r2.res, resOf({ modify: [idB] }))
             assert.strict.deepEqual(r2.result, treeOfPics(idB))
