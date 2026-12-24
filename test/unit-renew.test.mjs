@@ -118,7 +118,7 @@ describe('renew', function() {
             let r1 = await runModify(fds, srv)
             assert.strict.deepEqual(m.hit(), 4, '首次加重試3次')
             assertModifyFail(fds, r1, before)
-            assert.strict.deepEqual(r1.evs, evsItemFail('modify', idB, 'failed to replace result folder'))
+            assert.strict.deepEqual(r1.evs, evsItemFail('modify', idB, 'failed to replace result folder', 'EPERM'))
 
             m.restore()
             let r2 = await runModify(fds, srv)

@@ -22,6 +22,7 @@
 - 下載:氣象署查詢與每張圖檔之 `fetch` 皆有 60 秒時限;圖檔最多 3 次、原子寫入。查詢失敗與圖檔每次嘗試失敗之 console 輸出皆為一列固定訊息(狀態碼,或錯誤類別與代碼),不含原錯誤與回應內容(晚於 1.0.123)。
 - 依賴(已安裝):`wsemi` 1.9.125、`w-dwdata-builder` 1.1.73、`w-data-scheduler` 1.0.104。
 - 測試:`npm test` 共 13 檔 212 案,Windows 211 通過、1 略過(檔案符號連結案,本機無建立權限;僅 Windows 執行之案:含冒號主鍵值 4、禁用字元主鍵值 5、磁碟機相對路徑 1、掛載點型 junction 4);本節相關為 `unit-fsError`、`unit-renew`、`unit-itemId`、`unit-workFolders`、`unit-options`、`unit-downloadFile`、`unit-downloadEqs`,共用工具 `test/lib/runTools.mjs`(接線案另以子行程執行 `test/lib/wiringChild.mjs`)。
+- 測試期望已隨 `w-data-scheduler` 新版更新:晚於 1.0.104 之版本其 `error` 事件帶原錯誤之 `code`,期望值依造成該失敗之系統錯誤碼寫明(無代碼者不得有此欄);以 1.0.104 執行時 13 案為紅(`unit-fsError` 12、`unit-renew` 1)。
 - 依賴行為(`wsemi` 1.9.86、`w-data-scheduler` 1.0.80,實測):指向磁碟區 GUID 路徑之 junction(如掛載磁碟區之資料夾)視為連結:作為 `fdDwAttime`、`fdDwCurrent` 時每輪取消,作為 `fdTagRemove`(使用刪除防抖)時 `funRemove` 照常執行而刪除 tag 不解除、每輪記 `error`;其內之實體子資料夾照常。以模擬之 junction 實測,未以實際掛載之磁碟區測。
 - 已知界線:資料夾重疊與可用性只在建構期判一次,建構後才改成連結或被占位者由其後階段失敗;建構期建夾失敗時,先前已建立之資料夾不回收;暫存資料夾於程序被中止或清除失敗時遺留,不影響後續(名稱唯一),不自動清除;掛載點型 junction 之判定範圍依 `wsemi` `fsIsFolder` 之說明;目標已不存在之掛載點型 junction 其 `lstat` 回 `ENOENT`,判為不存在;預設 `funRemove` 於判定之後、刪除之前該位置之 `lstat` 與 `stat` 才同時被拒者,wsemi `fsDeleteFolder` 回成功(視為不存在),該項列成功而資料夾仍在。
 - 升級影響:改版前已移出下載區間、其後以相同內容重新出現之項,結果缺漏不會自行補回(`fdDwCurrent` 仍含該項而判為無變更),刪除 `fdDwCurrent/<主鍵值>.json` 後下輪判新增。

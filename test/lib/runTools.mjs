@@ -434,10 +434,10 @@ let failedOf = (mode, id) => {
 }
 
 
-//evsItemFail, 單項失敗時預期之紀錄: 該項之error紀錄(訊息為固定詞彙)與1筆warn彙總紀錄
-let evsItemFail = (mode, id, msg) => {
+//evsItemFail, 單項失敗時預期之紀錄: 該項之error紀錄(訊息為固定詞彙; code為造成該失敗之系統錯誤碼, 未給即原錯誤無代碼而紀錄不得有code欄位)與1筆warn彙總紀錄(不帶code)
+let evsItemFail = (mode, id, msg, code) => {
     return [
-        { type: 'error', event: kpEvent[mode], id, msg },
+        { type: 'error', event: kpEvent[mode], id, ...(code === undefined ? {} : { code }), msg },
         { type: 'warn', event: 'fail-items-stage-main', numFail: 1, items: failedOf(mode, id), msg: 'some items failed' },
     ]
 }
