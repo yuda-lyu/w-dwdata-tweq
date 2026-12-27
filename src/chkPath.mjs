@@ -32,6 +32,7 @@ let isItemName = (fd, id, platform) => {
 
 
 //getFdItem, 以主鍵值組出該項之結果資料夾fdResult/<主鍵值>, 主鍵值字串化後須通過isFileName, 組出之路徑另須嚴格位於fdResult內, 不符者拋錯; platform同isItemName
+//供刪除使用: 尾端點或空白與保留裝置名不另拒, 使既有之此類結果資料夾仍可刪除; 新增與變更用getFdItemNew
 let getFdItem = (fdResult, id, platform) => {
 
     //name
@@ -54,6 +55,19 @@ let getFdItem = (fdResult, id, platform) => {
 }
 
 
+//getFdItemNew, 同getFdItem, 供新增與變更使用: Windows另拒尾端點或空白與保留裝置名(isFileName之win32Strict), 因wsemi之建立與改名函數不以此類名稱為目標,
+//不先拒者會下載圖檔後才失敗, 且變更時舊內容已移至暫存資料夾而無法移回
+let getFdItemNew = (fdResult, id, platform) => {
+
+    //check
+    if (!isFileName(String(id), { platform, win32Strict: true })) {
+        throw new Error(msgName)
+    }
+
+    return getFdItem(fdResult, id, platform)
+}
+
+
 let chkPath = {
     msgOverlap,
     msgUnreadable,
@@ -61,6 +75,7 @@ let chkPath = {
     msgInside,
     isItemName,
     getFdItem,
+    getFdItemNew,
 }
 
 

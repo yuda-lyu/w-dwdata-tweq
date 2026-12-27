@@ -218,8 +218,8 @@ describe('downloadFile', function() {
         let err = await msgOf(downloadFile(`${srv.url}/a.png`, `${fdRoot}/missing/a.png`))
         assert.strict.deepEqual(err.message, 'failed to write file')
         assert.strict.deepEqual(fs.existsSync(`${fdRoot}/missing`), false)
-        assert.strict.deepEqual(err.code, undefined) //wsemi以固定說明字串回報(非系統錯誤), 故無代碼
-        assert.strict.deepEqual(logs, logs3('(Error)'))
+        assert.strict.deepEqual(err.code, 'ENOENT') //wsemi所給之狀態不合代碼
+        assert.strict.deepEqual(logs, logs3('(Error ENOENT)'))
     })
 
     it('test downloadFile: 目標為資料夾時reject固定訊息', async function() {
@@ -227,8 +227,9 @@ describe('downloadFile', function() {
         fs.mkdirSync(`${fdRoot}/a.png`)
         let err = await msgOf(downloadFile(`${srv.url}/a.png`, `${fdRoot}/a.png`))
         assert.strict.deepEqual(err.message, 'failed to write file')
+        assert.strict.deepEqual(err.code, 'EISDIR')
         assert.strict.deepEqual(fs.statSync(`${fdRoot}/a.png`).isDirectory(), true)
-        assert.strict.deepEqual(logs, logs3('(Error)'))
+        assert.strict.deepEqual(logs, logs3('(Error EISDIR)'))
     })
 
     it('test downloadFile: 對端收了連線而不回應時於單次時限後放棄, 3次後reject逾時錯誤', async function() {

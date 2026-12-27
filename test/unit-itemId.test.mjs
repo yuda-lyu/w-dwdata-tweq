@@ -9,7 +9,7 @@ import { dayStart, dayEnd, treeOfPics, restoreAll, cleanRoot, initFolders, readH
 
 
 //規格(sgud/rule/rulebook.md第3節R-FSE-07): 預設funRemove、funAdd與funModify組出結果資料夾路徑前, 主鍵值字串化後須非空、非'.'與'..'、不含'/'、反斜線與NUL,
-//Windows另不得含冒號、< > " | ? *與控制字元(以wsemi之isFileName判定; 平台以參數注入, 預設執行平台; 尾端之點或空白與保留裝置名不另拒),
+//Windows另不得含冒號、< > " | ? *與控制字元(以wsemi之isFileName判定; 平台以參數注入, 預設執行平台), 預設funAdd與funModify於Windows另拒尾端之點或空白與保留裝置名(預設funRemove不另拒, 使既有者仍可刪除),
 //且組出之路徑須嚴格位於fdResult內; 不符者該項列failed(固定訊息, 不回顯主鍵值)、不動任何檔案、不下載圖檔; 正常主鍵值照舊
 //預設funDownload以同一口徑判定主鍵值, 不符者不寫任何檔而仍列入清單, 由逐項函數列failed, 本輪不取消
 //例外: 主鍵值不是非空字串或有限數字者於比對階段取消該輪, 不列入failed, 不呼叫任何處理函數
@@ -38,6 +38,9 @@ describe('itemId', function() {
 
     //idsLoose, Windows上仍合格者: 尾端點或空白、保留裝置名、DEL、全形標點與其他ASCII符號不拒
     let idsLoose = ['a.', 'a ', 'CON', 'nul', '..a', 'a..', '...', ' ', 'a\u007fb', 'a%b', 'a^b', 'a\'b', 'a;b', '[a]', 'a：b', 'a？b']
+
+    //idsOdd, Windows上可刪除而不可新增、變更者: 尾端點或空白、保留裝置名(含加副檔名者)
+    let idsOdd = ['a.', 'a ', 'CON', 'nul', 'a..', '...', ' ', 'nul.txt', 'aux.c']
 
     //idsNever, 各平台皆不合格者
     let idsNever = ['', '.', '..', 'a/b', '/', 'a\\b', '\\', 'a\0b']
@@ -135,9 +138,18 @@ describe('itemId', function() {
         assert.strict.deepEqual(r.result.filter((v) => v.startsWith('114115/')), treeOfPics('114115'))
     }
 
-    //testModify, 預設funModify: ids各項與正常項114116皆有變更; ids各項列failed、不下載圖檔且不動任何檔案
-    let testModify = async(tag, ids) => {
+    //addOld, 建立ids各項之既有結果資料夾(各1檔, 內容相異)
+    let addOld = (c, ids) => {
+        ids.forEach((id, i) => {
+            fs.mkdirSync(`${c.fds.fdResult}/${id}`)
+            fs.writeFileSync(`${c.fds.fdResult}/${id}/old.txt`, `old ${i}`, 'utf8')
+        })
+    }
+
+    //testModify, 預設funModify: ids各項與正常項114116皆有變更; ids各項列failed、不下載圖檔且不動任何檔案; idsOld為另有既有結果資料夾者
+    let testModify = async(tag, ids, idsOld = []) => {
         let c = initCase(tag)
+        addOld(c, idsOld)
         let before = readHash(c.fdOuter)
         let good = getItem('114116', eq114116)
         let goodNew = getItem('114116', eq114116m)
@@ -212,6 +224,30 @@ describe('itemId', function() {
             this.skip() //其他平台此類字元為合法檔名字元
         }
         await testModify('winModify', [...idsReserved, ...idsControl])
+    })
+
+    it('test itemId: Windows上預設funAdd對保留裝置名與以點、空白結尾之主鍵值逐項列failed且不下載圖檔, 不建立任何項目, 正常主鍵值照常產生', async function() {
+        if (process.platform !== 'win32') {
+            this.skip() //其他平台為一般名稱
+        }
+        await testAdd('oddAdd', idsOdd)
+    })
+
+    it('test itemId: Windows上預設funModify對保留裝置名與以點、空白結尾之主鍵值逐項列failed且不下載圖檔, 既有之結果資料夾不變(不移至暫存資料夾), 正常主鍵值照常更新', async function() {
+        if (process.platform !== 'win32') {
+            this.skip() //其他平台為一般名稱
+        }
+        await testModify('oddModify', idsOdd, idsOdd)
+    })
+
+    it('test itemId: 既有之結果資料夾名為保留裝置名或以點、空白結尾時, 預設funRemove照常刪除', async function() {
+        let c = initCase('oddRemove')
+        let before = readHash(c.fdOuter)
+        addOld(c, idsOdd)
+        let keeper = getItem('114117', eq114116)
+        let r = await run(c.fds, { funGetCurrent: async() => [...idsOdd.map((id) => getItem(id)), keeper], funDownload: funDownloadOf(c.fds, keeper) })
+        assert.strict.deepEqual({ ...r.res, success: { ...r.res.success, remove: _.sortBy(r.res.success.remove) } }, resOf({ remove: _.sortBy(idsOdd) }))
+        assert.strict.deepEqual(readHash(c.fdOuter), before)
     })
 
     it('test itemId: 名稱以點起首或含點、數字型主鍵值等合法單一名稱照常新增與刪除', async function() {
@@ -356,6 +392,24 @@ describe('itemId', function() {
     it('test itemId: 尾端之點或空白、保留裝置名與非禁用之符號各平台皆合格', async function() {
         for (let platform of ['win32', 'linux', undefined]) {
             assert.strict.deepEqual(await judge(idsLoose, platform), expectJudge(idsLoose, true))
+        }
+    })
+
+    it('test itemId: getFdItemNew(新增、變更用)於platform為win32時另拒保留裝置名與以點、空白結尾者, 其餘判定同getFdItem', async function() {
+        let { default: chkPath } = await import('../src/chkPath.mjs')
+        let judgeNew = (ids, platform) => ids.map((id) => {
+            try {
+                return chkPath.getFdItemNew('./x/fdResult', id, platform)
+            }
+            catch (err) {
+                return err.message
+            }
+        })
+        let ids = _.uniq([...idsLoose, ...idsOdd, ...idsWin, ...idsNever])
+        for (let platform of ['win32', 'linux', undefined]) {
+            let isWin = (platform || process.platform) === 'win32'
+            let want = (await judge(ids, platform)).map((v) => isWin && idsOdd.includes(v.id) ? msgName : v.fdItem)
+            assert.strict.deepEqual(judgeNew(ids, platform), want)
         }
     })
 

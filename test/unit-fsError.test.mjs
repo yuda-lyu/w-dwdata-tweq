@@ -330,7 +330,7 @@ describe('fsError', function() {
                 console.log = consoleLogOri
             }
             assert.ok(err !== null, '應拋出錯誤')
-            assertFixedErr([err], 'failed to create folder for pictures', undefined, idA)
+            assertFixedErr([err], 'failed to create folder for pictures', 'ENOTDIR', idA)
             assert.strict.deepEqual(srv.reqs.length, numReqs)
         })
 

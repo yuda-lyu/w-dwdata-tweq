@@ -233,7 +233,7 @@ describe('workFolders', function() {
     //keysCreated, 建構時建立之工作資料夾鍵(fdTagRemove由排程器於使用刪除防抖時建立)
     let keysCreated = ['fdDwAttime', 'fdDwCurrent', 'fdResult', 'fdResultTemp', 'fdTaskCpActualSrc', 'fdTaskCpSrc']
 
-    it('test workFolders: 工作資料夾位置已為檔案時建構即以固定訊息拒絕(不帶路徑, 不呼叫funDownload)', async function() {
+    it('test workFolders: 工作資料夾位置已為檔案時建構即以固定訊息拒絕(不帶路徑, code為ENOTDIR, 不呼叫funDownload)', async function() {
         for (let k of keysCreated) {
             let base = `${fdRoot}/occupied/${k}`
             let fds = getFds(base)
@@ -246,7 +246,7 @@ describe('workFolders', function() {
             }
             let err = await WDwdataTweq(dayStart, dayEnd, { ...fds, useShowLog: false, funDownload }).then(() => null, (e) => e)
             assert.strict.deepEqual([k, err && err.message, called], [k, msgFolder(k), 0])
-            assert.strict.deepEqual(Object.keys(err), [])
+            assert.strict.deepEqual({ ...err }, { code: 'ENOTDIR' })
             assert.strict.deepEqual(fs.readFileSync(fds[k], 'utf8'), 'occupied')
         }
     })

@@ -524,7 +524,7 @@ describe('renew', function() {
             let err = await call(c)
             assert.strict.deepEqual(num, 1)
             assert.ok(err !== null, '應失敗')
-            assertFixedErr([err], 'failed to restore result folder', undefined, name)
+            assertFixedErr([err], 'failed to restore result folder', 'EEXIST', name)
             assert.strict.deepEqual(readTree(c.fdResult), [`${name}/`, `${name}/other.txt`])
             assert.strict.deepEqual(fs.readFileSync(`${c.fd}/other.txt`, 'utf8'), 'other')
             let kept = fs.readdirSync(c.fdTemp)

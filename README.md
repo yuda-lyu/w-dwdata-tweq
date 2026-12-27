@@ -157,6 +157,14 @@ console.log(fs.readFileSync('./_result/114116/eq.txt', 'utf8'))
 
 ## Breaking changes
 
+### More failures carry a `code`, and key values that Windows does not keep as written fail before anything is downloaded
+Applies to the release after 1.0.125 (requires `wsemi` 1.9.128 or later). The messages are unchanged.
+
+- **`code`**: failures that are not reported by the operating system itself now carry a `code` too, in the rejection of `WDwdataTweq` and in the `error` events: `ENOTDIR` when a file is where a folder is needed (`invalid <key>: can not be created or used as a folder`, `failed to create folder for pictures`), `EEXIST` when another program has created the result folder again while it is being replaced (`failed to restore result folder`), `ENOENT` when the folder of a picture does not exist, `EISDIR` when a folder is at the path of a picture (`failed to write file`). The console line of a failed picture download shows it too, for example `can not download file (Error EISDIR)`. Before: these errors had no `code`.
+- **Working folders that cannot be read when the downloader is created** (`lstat` refused, for example `EACCES`): the promise returned by `WDwdataTweq` rejects with `invalid <key>: can not be created or used as a folder` and that `code`, and nothing is downloaded. Before: the downloader was created. This can also be a refusal that lasts only a moment: call `WDwdataTweq` again.
+- **Key values that Windows does not keep as written** (reserved device names such as `CON` or `nul.txt`, and names ending with a dot or a space): on Windows the default `funAdd` and `funModify` report the item as failed with `invalid primary key value: must be a single file or folder name`, in every round, without downloading any picture; a result folder of that name that exists already stays as it is. The default `funRemove` still deletes such a folder, and the other items are processed as usual. Before: the result was written to a folder that most programs cannot open or delete.
+- **Migration**: handle the rejection of `WDwdataTweq` and try again later; code that treats a missing `code` as a special case has to accept the codes above; on Windows, use key values that are not reserved names and do not end with a dot or a space.
+
 ### Replacing a result folder is retried while it is in use, and failed downloads print one fixed line
 Applies to the release after 1.0.123.
 
