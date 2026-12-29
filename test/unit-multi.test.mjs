@@ -128,22 +128,34 @@ describe('multi', function() {
                 ms.push(msg)
             })
             ev.on('end', () => {
+                //事件函數內之拋錯不會傳出, 須轉為reject, 否則只能等到逾時
+                try {
 
-                //fnsResult
-                let fnsResult = {}
-                _.each(fs.readdirSync(fdResult).sort(), (id) => {
-                    fnsResult[id] = fs.readdirSync(`${fdResult}/${id}`).sort()
-                })
-                fnssResult.push(fnsResult)
+                    //fnsResult
+                    let fnsResult = {}
+                    _.each(fs.readdirSync(fdResult).sort(), (id) => {
+                        fnsResult[id] = fs.readdirSync(`${fdResult}/${id}`).sort()
+                    })
+                    fnssResult.push(fnsResult)
 
-                pm.resolve()
+                    pm.resolve()
+                }
+                catch (err) {
+                    pm.reject(err)
+                }
             })
 
             return pm
         }
-        await w.pmSeries(kpEqs, async() => {
-            await run()
-        })
+        try {
+            await w.pmSeries(kpEqs, async() => {
+                await run()
+            })
+        }
+        catch (err) {
+            await srv.close()
+            throw err
+        }
 
         w.fsDeleteFolder(fdTagRemove)
         w.fsDeleteFolder(fdDwAttime)

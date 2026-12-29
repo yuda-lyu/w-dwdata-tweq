@@ -7,7 +7,7 @@ import WDwdataTweq from '../src/WDwdataTweq.mjs'
 import downloadPics from '../src/downloadPics.mjs'
 import fakeWebServer from './lib/fakeWebServer.mjs'
 import genEq, { eq114115, eq114116, eq114116m } from './lib/genEqs.mjs'
-import { dayStart, dayEnd, treeOfPics, unlinkLink, addUndo, restoreAll, cleanRoot, mkJunction, mkMountJunction, rmMountJunction, addLink, isPath, mockFail, mockFailReal, beforeCall, initFolders as initFoldersAt, mkOutside, readTree, readHash, seedCurrent, seedResult, funDownloadOf, run, runCapture, assertFixedErr, failedOf, evsItemFail, resOf, idsCalled, getRow, useCwa as useCwaAt } from './lib/runTools.mjs'
+import { dayStart, dayEnd, treeOfPics, unlinkLink, addUndo, restoreAll, cleanRoot, mkJunction, mkMountJunction, rmMountJunction, addLink, isPath, isUnder, mockFail, mockFailReal, beforeCall, initFolders as initFoldersAt, mkOutside, readTree, readHash, seedCurrent, seedResult, funDownloadOf, run, runCapture, assertFixedErr, failedOf, evsItemFail, resOf, idsCalled, getRow, useCwa as useCwaAt } from './lib/runTools.mjs'
 
 
 //規格(sgud/rule/rulebook.md第3節):
@@ -90,7 +90,7 @@ describe('fsError', function() {
 
             fs.rmSync(`${fds.fdResult}/${idB}`)
             let r2 = await run(fds, { funDownload: funDownloadOf(fds, eqA, eqB) })
-            assert.strict.deepEqual(r2.res, resOf({ add: [idB] }))
+            assert.strict.deepEqual(r2.res, resOf({ add: [idB], same: 1 }))
             assert.strict.deepEqual(r2.evs, [])
             assert.strict.deepEqual(r2.current, { [idA]: eqA.ml, [idB]: eqB.ml })
             assert.strict.deepEqual(r2.result, treeOfPics(idA, idB))
@@ -345,14 +345,14 @@ describe('fsError', function() {
 
         //assertRemoveFail, 刪除失敗: eqA列failed且仍在fdDwCurrent; msg、code同evsItemFail
         let assertRemoveFail = (r, msg, code) => {
-            assert.strict.deepEqual(r.res, resOf({ failed: failedOf('remove', idA) }))
+            assert.strict.deepEqual(r.res, resOf({ failed: failedOf('remove', idA), same: 1 }))
             assert.strict.deepEqual(r.evs, evsItemFail('remove', idA, msg, code))
             assert.strict.deepEqual(r.current, { [idA]: eqA.ml, [idB]: eqB.ml })
         }
 
         //assertRemoveOk, 刪除成功: eqA列成功且自fdDwCurrent移除
         let assertRemoveOk = (r) => {
-            assert.strict.deepEqual(r.res, resOf({ remove: [idA] }))
+            assert.strict.deepEqual(r.res, resOf({ remove: [idA], same: 1 }))
             assert.strict.deepEqual(r.evs, [])
             assert.strict.deepEqual(r.current, { [idB]: eqB.ml })
         }
@@ -723,10 +723,10 @@ describe('fsError', function() {
 
             let rr = [
                 { res: resOf({ add: [id116, id115].sort() }), removeCalled: [], current: [id115, id116], attime: fns(id115, id116), result: treeOfMarks(id115, id116) },
-                { res: resOf({ add: [id117], remove: [id115] }), removeCalled: [id115], current: [id116, id117], attime: fns(id116, id117), result: treeOfMarks(id116, id117) },
-                { res: resOf({ msgCancel: 'no difference' }), removeCalled: [], current: [id116, id117], attime: fns(id116, id117), result: treeOfMarks(id116, id117) },
-                { res: resOf({ add: [id118], remove: [id116] }), removeCalled: [id116], current: [id117, id118], attime: fns(id117, id118), result: treeOfMarks(id117, id118) },
-                { res: resOf({ msgCancel: 'no difference' }), removeCalled: [], current: [id117, id118], attime: fns(id117, id118), result: treeOfMarks(id117, id118) },
+                { res: resOf({ add: [id117], remove: [id115], same: 1 }), removeCalled: [id115], current: [id116, id117], attime: fns(id116, id117), result: treeOfMarks(id116, id117) },
+                { res: resOf({ msgCancel: 'no difference', same: 2 }), removeCalled: [], current: [id116, id117], attime: fns(id116, id117), result: treeOfMarks(id116, id117) },
+                { res: resOf({ add: [id118], remove: [id116], same: 1 }), removeCalled: [id116], current: [id117, id118], attime: fns(id117, id118), result: treeOfMarks(id117, id118) },
+                { res: resOf({ msgCancel: 'no difference', same: 2 }), removeCalled: [], current: [id117, id118], attime: fns(id117, id118), result: treeOfMarks(id117, id118) },
             ]
             //預設funDownload以反序處理下載數據, 第1輪新增項之順序依排程器比對結果, 故比對前先排序
             steps[0].res.success.add.sort()
@@ -741,12 +741,12 @@ describe('fsError', function() {
             await runDef(fds)
             cwa.rows = [getRow(116)]
             let r2 = await runDef(fds)
-            assert.strict.deepEqual(r2.res, resOf({ remove: [id115] }))
+            assert.strict.deepEqual(r2.res, resOf({ remove: [id115], same: 1 }))
             assert.strict.deepEqual(r2.result, treeOfMarks(id116))
 
             cwa.rows = [getRow(115), getRow(116)]
             let r3 = await runDef(fds)
-            assert.strict.deepEqual(r3.res, resOf({ add: [id115] }))
+            assert.strict.deepEqual(r3.res, resOf({ add: [id115], same: 1 }))
             assert.strict.deepEqual(r3.result, treeOfMarks(id115, id116))
             assert.strict.deepEqual(Object.keys(r3.current), [id115, id116])
         })
@@ -768,7 +768,7 @@ describe('fsError', function() {
 
             m.restore()
             let r2 = await runDef(fds)
-            assert.strict.deepEqual(r2.res, resOf({ add: [id117], remove: [id115] }))
+            assert.strict.deepEqual(r2.res, resOf({ add: [id117], remove: [id115], same: 1 }))
             assert.strict.deepEqual(Object.keys(r2.current), [id116, id117])
             assert.strict.deepEqual(r2.attime, fns(id116, id117))
         })
@@ -811,18 +811,54 @@ describe('fsError', function() {
 
             //清空後寫檔失敗(預設funDownload反序寫檔, 故id117已寫入而id116寫入失敗)
             cwa.rows = [getRow(116), getRow(117)]
-            let m = mockFail('writeFileSync', `${fds.fdDwAttime}/${id116}.json`, 'ENOSPC')
+            let m = mockFail('writeFileSync', (p) => isUnder(p, fds.fdDwAttime) && path.basename(p).includes(id116), 'ENOSPC')
             let r3 = await runDef(fds)
             assert.ok(m.hit() >= 1, '替身須實際被呼叫')
             assert.strict.deepEqual(r3.res, resOf({ msgCancel: 'error at proc-callfun-download' }))
+            assert.strict.deepEqual(r3.evs, evsCancelDownload('failed to write data file to fdDwAttime', 'ENOSPC'))
+            assert.strict.deepEqual(r3.attime, fns(id117), '不留半份檔與暫存檔')
             assert.strict.deepEqual(Object.keys(r3.current), currentOld)
             assert.strict.deepEqual(r3.result, treeOfMarks(...currentOld))
 
             //恢復正常
             m.restore()
             let r4 = await runDef(fds)
-            assert.strict.deepEqual(r4.res, resOf({ add: [id117], remove: [id115] }))
+            assert.strict.deepEqual(r4.res, resOf({ add: [id117], remove: [id115], same: 1 }))
             assert.strict.deepEqual(Object.keys(r4.current), [id116, id117])
+        })
+
+        it('test fsError: 寫檔期間fdDwAttime被他方移除時, 取消本輪而不重建資料夾, 不以其餘各項當成完整之下載結果', async function() {
+            let fds = initFolders('attimeGone')
+            let cwa = useCwa()
+            cwa.rows = [getRow(116), getRow(117)]
+            await runDef(fds)
+
+            //預設funDownload反序寫檔, 於id117就位後移除fdDwAttime, 其後之id116不得寫入
+            let renameSyncOri = fs.renameSync
+            let hit = 0
+            fs.renameSync = (...args) => {
+                renameSyncOri(...args)
+                if (hit < 1 && isPath(args[1], `${fds.fdDwAttime}/${id117}.json`)) {
+                    hit++
+                    fs.rmSync(fds.fdDwAttime, { recursive: true, force: true })
+                }
+            }
+            addUndo(() => {
+                fs.renameSync = renameSyncOri
+            })
+            let r1 = await runDef(fds)
+            assert.strict.deepEqual(hit, 1, '替身須實際被呼叫')
+            assert.strict.deepEqual(r1.res, resOf({ msgCancel: 'error at proc-callfun-download' }))
+            assert.strict.deepEqual(r1.evs, evsCancelDownload('failed to write data file to fdDwAttime', 'ENOENT'))
+            assert.strict.deepEqual(r1.attime, null, '不得重建fdDwAttime')
+            assert.strict.deepEqual(Object.keys(r1.current), [id116, id117])
+            assert.strict.deepEqual(r1.result, treeOfMarks(id116, id117))
+
+            //下輪由建構重建資料夾, 恢復正常
+            let r2 = await runDef(fds)
+            assert.strict.deepEqual(r2.res, resOf({ msgCancel: 'no difference', same: 2 }))
+            assert.strict.deepEqual(r2.attime, fns(id116, id117))
+            assert.strict.deepEqual(Object.keys(r2.current), [id116, id117])
         })
 
         it('test fsError: 使用刪除防抖時, 移出之項亦只刪除一次, 刪除tag於超過容許時長後解除', async function() {
@@ -840,7 +876,7 @@ describe('fsError', function() {
 
             //第3輪之容許時長取1ms, 前輪之刪除tag已超過容許時長
             let r3 = await runDef(fds, { timeToleranceRemove: 1 })
-            assert.strict.deepEqual(r3.res, resOf({ msgCancel: 'no difference' }))
+            assert.strict.deepEqual(r3.res, resOf({ msgCancel: 'no difference', same: 1 }))
             assert.strict.deepEqual(idsCalled(r3, 'remove'), [])
             let released = r3.evsAll.filter((v) => v.from === 'debounce').map((v) => [v.id, v.msg])
             assert.strict.deepEqual(released, [[id115, 'release-tag'], [id115, 'done']])
@@ -869,7 +905,7 @@ describe('fsError', function() {
             assert.strict.deepEqual(r2.result, treeOfPics(id116, id117))
 
             let r3 = await run(fds)
-            assert.strict.deepEqual(r3.res, resOf({ msgCancel: 'no difference' }))
+            assert.strict.deepEqual(r3.res, resOf({ msgCancel: 'no difference', same: 2 }))
             assert.strict.deepEqual(idsCalled(r3, 'remove'), [])
             assert.strict.deepEqual(r3.current, { [id116]: '6.1', [id117]: '5.2' })
             assert.strict.deepEqual(r3.result, treeOfPics(id116, id117))

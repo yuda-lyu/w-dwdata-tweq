@@ -149,13 +149,134 @@ let ev = await WDwdataTweq('2025-08-21', '2025-08-22', opt)
 let res = await new Promise((resolve) => ev.on('end', resolve))
 
 console.log(JSON.stringify(res))
-// => {"success":{"add":["114115","114116"],"modify":[],"remove":[]},"failed":[],"msgCancel":""}
+// => {"success":{"add":["114115","114116"],"modify":[],"remove":[]},"failed":[],"msgCancel":"","compare":{"numRemove":0,"numAdd":2,"numModify":0,"numSame":0}}
 
 console.log(fs.readFileSync('./_result/114116/eq.txt', 'utf8'))
 // => 2025-08-22T14:06:15+08:00 ML5.4
 ```
 
+### 本輪結果
+`end` 事件之監聽函數收到 `{ success, failed, msgCancel, compare }`:
+
+- `success`:`{ add, modify, remove }`,各為處理成功之主鍵值陣列.
+- `failed`:處理失敗之項,各為 `{ id, mode, event, msg }`,下輪重試.
+- `msgCancel`:本輪取消之原因,未取消為空字串.
+- `compare`:比對所得之筆數 `{ numRemove, numAdd, numModify, numSame }`,未完成比對者為 `null`.
+
+任務紀錄於每項處理後即寫入檔案,每項約需 7～14 毫秒;首次執行或一次變更數千項時,須計入此時間.
+`useShowLog: false` 時不輸出任何內容至 console,失敗與取消由 `change`、`end` 事件取得.
+
+### 主鍵值
+使用預設之 `funDownload`、`funAdd`、`funModify` 時,各筆 `opt.keyId` 之值(下稱 `<id>`)用作檔名與資料夾名:
+
+- `<id>` 與 `<id>.json` 皆須能作為 Windows 之檔名,各作業系統一致:不得含 `/`、`\`、`:`、`<`、`>`、`"`、`|`、`?`、`*` 與控制字元,不得為保留裝置名(如 `CON`、`NUL.txt`),不得以點或空白結尾,`<id>.json` 至多 255 個字元.
+- 同一輪之清單內,與較先處理之項僅大小寫不同者視同不能作檔名,較先者照常.預設之下載函數由清單之末筆往前處理.
+- 不符上列二點之項,不寫任何檔、不下載圖檔而列為失敗(`invalid primary key value: must be a single file or folder name`),其他項照常.自給之 `funAdd`、`funModify`、`funRemove` 仍會收到各該項.
+- 舊版以保留裝置名,或以點、空白結尾之主鍵值所留之結果:以 `timeToleranceRemove: 0` 執行一輪,不在本次清單內者由預設之 `funRemove` 清除.
+
+地震時間 `time` 含冒號,不能直接作為主鍵.預設之下載函數另給不含冒號之 `timeTag`(如 `20250821163747`),可寫 `keyId: 'timeTag'`;自給 `funDownload` 者,先轉為可作檔名之字串:
+
+```alias
+import fs from 'fs'
+import WDwdataTweq from 'w-dwdata-tweq/src/WDwdataTweq.mjs'
+
+let opt = {
+    keyId: 'key',
+    funDownload: async() => {
+        let eqs = [
+            { time: '2025-08-21T16:37:47+08:00', ml: '5.1' },
+        ]
+        //key, 由time去除分隔字元
+        eqs = eqs.map((v) => ({ ...v, key: v.time.slice(0, 19).replace(/[-T:]/g, '') }))
+        fs.rmSync('./_dwAttime', { recursive: true, force: true })
+        fs.mkdirSync('./_dwAttime')
+        for (let v of eqs) {
+            fs.writeFileSync(`./_dwAttime/${v.key}.json`, JSON.stringify(v), 'utf8')
+        }
+        return eqs
+    },
+    funAdd: async(v) => {
+        console.log(v.key, v.ml)
+        // => 20250821163747 5.1
+    },
+}
+
+let ev = await WDwdataTweq('2025-08-21', '2025-08-21', opt)
+await new Promise((resolve) => ev.on('end', resolve))
+```
+
+### `fdDwCurrent` 內之其他檔案
+只讀取第 1 層之 `<id>.json`;其他檔案與子資料夾略過.內容損毀或主鍵值與檔名不符之 `.json` 檔視為沒有該項(本輪下載有該項時以新增重新處理),並由 `srLog.warn` 記一筆(`read-data-from-current`).兩者於下一次有差異而全部成功之輪自動清除.檔案讀不到(被占用、沒有權限)或夾內第 1 層有連結時取消本輪.
+
+### 資料夾
+- 每一組設定各用一組資料夾,不得與另一組設定共用任一個,否則會互相清除數據與結果.同一組設定逐次移動起訖日者,沿用原資料夾.
+- 七個資料夾兩兩不同且互不包含,以實際位置判定.
+- `fdDwAttime` 與 `fdDwCurrent` 須為實體資料夾,不得為符號連結或 junction;其上層可以是連結.勿於其中放置其他檔案.
+
+### 建立時之拒絕訊息
+下列情形 `WDwdataTweq` 回傳之 Promise 會 reject,不下載;除最後一列外亦不建立任何資料夾.表中以某一鍵名為例,實際訊息為出錯之鍵名.
+
+| 訊息 | 情形 |
+| --- | --- |
+| `invalid dayStart: must be a valid day in YYYY-MM-DD` | `dayStart` 或 `dayEnd` 不是 `YYYY-MM-DD` 之有效日期 |
+| `invalid opt: must be a readable object` | `opt` 不是一般物件 |
+| `invalid opt.timeToleranceRemove: must be a non-negative integer` | 不是非負整數 |
+| `invalid opt.keyId: must be a non-empty string` | 不是字串、為空字串或純空白 |
+| `invalid opt.fdResult: must be a non-empty string` | 資料夾選項不是字串或為空字串 |
+| `invalid opt.fdResult: must be a non-blank string` | 資料夾選項為純空白 |
+| `invalid opt.fdResult: must not contain a NUL character` | 資料夾選項含 NUL |
+| `invalid opt.fdResult: must not contain a blank path segment` | 資料夾選項有一段為純空白,如 `./a/ /b` |
+| `invalid opt.funAdd: must be a function` | 函數選項不是函數 |
+| `invalid working folders: they must be paths whose real location can be read` | 某資料夾之實際位置無從判定 |
+| `invalid working folders: they must not be the same or contain one another` | 七個資料夾有相同或互相包含者 |
+| `invalid fdDwCurrent: must not be a symbolic link or junction` | `fdDwAttime` 或 `fdDwCurrent` 本身為連結 |
+| `invalid fdResult: can not be created or used as a folder` | 資料夾建不起來或不是資料夾;有系統錯誤碼者設於 `code` |
+
+### 執行中之錯誤訊息
+由預設之處理函數產生,見 `error` 事件之 `msg`;有系統錯誤碼者另設於 `code`.檔案與資料夾之錯誤不含路徑與系統原訊息.
+
+| 訊息 | 階段與結果 |
+| --- | --- |
+| `invalid downloaded data: must be an array` | 氣象署之回應有 `data` 欄而不是陣列;取消本輪 |
+| `failed to clean fdDwAttime` | 清空資料夾失敗;取消本輪 |
+| `failed to write data file to fdDwAttime` | 寫入數據檔失敗;取消本輪 |
+| `failed to list fdDwCurrent` | 列舉前次數據失敗;取消本輪 |
+| `failed to read fdDwCurrent` | 讀取前次數據失敗;取消本輪 |
+| `invalid fdDwCurrent: must not contain a symbolic link or junction` | 夾內第 1 層有連結;取消本輪 |
+| `invalid primary key value: must be a single file or folder name` | 不符〈主鍵值〉之規則;該項失敗 |
+| `invalid primary key value: result folder must be strictly inside fdResult` | 組出之結果資料夾不在 `fdResult` 內;該項失敗 |
+| `failed to check result folder` | 讀不到 `fdResult/<id>` 之種類;該項失敗 |
+| `result folder is not a folder` | 刪除時 `fdResult/<id>` 為檔案或連結,不刪除;該項失敗 |
+| `failed to delete result folder` | 刪除結果失敗;該項失敗 |
+| `failed to create result folder` | `fdResult` 無法使用,或 `fdResult/<id>` 為檔案或連結;該項失敗 |
+| `failed to create temp folder` | 無法於 `fdResultTemp` 建立暫存資料夾;該項失敗,舊結果不變 |
+| `failed to create folder for pictures` | 無法建立圖檔之資料夾;該項失敗,舊結果不變 |
+| `can not download file, status[404]: Not Found` | 圖檔之回應非 2xx,帶狀態碼與狀態文字;該項失敗,舊結果不變 |
+| `can not download file, invalid url` | 圖檔網址無效;該項失敗,舊結果不變 |
+| `failed to write file` | 寫入圖檔失敗;該項失敗,舊結果不變 |
+| `failed to read picture file` | 讀取待裁切之圖檔失敗;該項失敗,舊結果不變 |
+| `failed to crop picture` | 下載所得不是圖檔,或尺寸小於裁切範圍;該項失敗,舊結果不變 |
+| `failed to write picture file` | 寫入裁切後之圖檔失敗;該項失敗,舊結果不變 |
+| `failed to replace result folder` | 換上新結果失敗;該項失敗,舊結果不變 |
+| `failed to restore result folder` | 換上新結果與移回舊結果皆失敗,舊結果保留於暫存資料夾;該項失敗 |
+
+圖檔下載之連線失敗與逾時,`msg` 為 Node.js 之 `fetch` 所給訊息(如 `fetch failed`).
+
 ## Breaking changes
+
+### Damaged or unrelated files in `fdDwCurrent` no longer stop every round, key values follow the Windows rules on every system, and `fdDwAttime` and `fdDwCurrent` must not be links
+Applies to the release after 1.0.127 (requires `w-dwdata-builder` 1.1.78 or later).
+
+- **Round result**: the object received by the `end` listeners has the additional field `compare`, `{ numRemove, numAdd, numModify, numSame }`. It is `null` when the round ended before the comparison was complete.
+- **Other files in `fdDwCurrent`**: files that are not named `<id>.json` and subfolders are skipped. A `.json` file whose content is damaged or whose key value does not match its name counts as missing, and one record is passed to `srLog.warn` (`read-data-from-current`). A byte order mark is accepted. Before: every file was read as a data file, and a subfolder or a file with other content canceled every round. A file that cannot be read (in use, no permission) still cancels the round, now with `failed to read fdDwCurrent` and the `code`; a folder that cannot be listed cancels it with `failed to list fdDwCurrent`. A link directly inside `fdDwCurrent` cancels the round with `invalid fdDwCurrent: must not contain a symbolic link or junction`.
+- **`fdDwAttime` or `fdDwCurrent` that is a symbolic link or a junction**: `WDwdataTweq` rejects with `invalid <key>: must not be a symbolic link or junction`, and no folder is created. Before: it was accepted, and every round was canceled.
+- **Key values that cannot be a file name**: the rules of Windows are now used on every system, and also cover `<id>.json` longer than 255 characters. The default `funDownload` writes no data file for such an item, and the default `funAdd` and `funModify` report it as failed with `invalid primary key value: must be a single file or folder name` without downloading any picture; the other items are processed. With the default functions, `time` can therefore not be the `keyId` on any system (see 〈主鍵值〉). Before: on other systems most of these values were accepted, and a name that was too long canceled the round with a message that contained the path. The default `funRemove` still deletes result folders of such names that were left by earlier versions, as far as the system accepts the name.
+- **Key values that differ only in letter case** within one round: the item processed first is kept, and the default `funAdd` and `funModify` report the others as failed with the same message. Before: on file systems that ignore letter case they overwrote each other in every round.
+- **`data` of the CWA response that is not an array** cancels the round with `invalid downloaded data: must be an array`. Before: its characters or fields were processed as earthquakes. A response without `data`, or with an empty list, still counts as no data.
+- **Writing data files and pictures**: the default `funDownload` writes a temporary file and renames it, so a failed write leaves no half file; the message is `failed to write data file to fdDwAttime`. Cropping a picture reports `failed to read picture file`, `failed to crop picture` or `failed to write picture file`. Before: the original error was passed on, and its message could contain the path.
+- **Console output**: with `useShowLog: false` nothing is printed. Before: failed downloads were printed in any case.
+- **From `w-dwdata-builder`**: the data file of an item whose key value cannot be a Windows file name is not moved to `fdDwCurrent` on any system, and thenables returned by its options `funAfterStart` and `funBeforeEnd` are always awaited (`WDwdataTweq` does not have these two options).
+- **Migration**: allow the extra `compare` field if you compare whole result objects; use key values that are valid Windows file names and do not differ only in letter case; to remove items with reserved device names that were left by earlier versions, run one round with `timeToleranceRemove: 0`; use real folders for `fdDwAttime` and `fdDwCurrent`, and give every configuration its own set of folders.
 
 ### More failures carry a `code`, and key values that Windows does not keep as written fail before anything is downloaded
 Applies to the release after 1.0.125 (requires `wsemi` 1.9.128 or later). The messages are unchanged.

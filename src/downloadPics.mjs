@@ -5,7 +5,8 @@ import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import downloadFile from './downloadFile.mjs'
 
 
-let downloadPics = async (fd, v) => {
+//downloadPics, 下載地震數據v之4張圖檔至資料夾fd(不存在時建立), opt轉交downloadFile
+let downloadPics = async (fd, v, opt = {}) => {
 
     // urlWebEqInfor: 'https://scweb.cwa.gov.tw/zh-TW/earthquake/Details/2024040307580971019',
     // urlWebEqReport: 'https://scweb.cwa.gov.tw/zh-TW/earthquake/Imgs/2024040307580971019',
@@ -48,7 +49,7 @@ let downloadPics = async (fd, v) => {
         let fp = `${fd}/${m.fn}`
 
         //downloadFile
-        await downloadFile(m.url, fp)
+        await downloadFile(m.url, fp, opt)
 
     })
 

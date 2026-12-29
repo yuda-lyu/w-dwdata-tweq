@@ -107,23 +107,32 @@ describe('once', function() {
             ms.push(msg)
         })
         ev.on('end', () => {
+            //事件函數內之拋錯不會傳出, 須轉為reject, 否則只能等到逾時
+            try {
 
-            //fnsResult, funAdd於fdResult內各地震資料夾所產生之檔案
-            let fnsResult = {}
-            _.each(eqs, (v) => {
-                fnsResult[v.id] = fs.readdirSync(`${fdResult}/${v.id}`).sort()
-            })
+                //fnsResult, funAdd於fdResult內各地震資料夾所產生之檔案
+                let fnsResult = {}
+                _.each(eqs, (v) => {
+                    fnsResult[v.id] = fs.readdirSync(`${fdResult}/${v.id}`).sort()
+                })
 
-            //buffCrop, cropPic自picEqReport.gif裁切之結果
-            let buffCrop = fs.readFileSync(`${fdResult}/${eqs[0].id}/picEqIntensityList.gif`)
+                //buffCrop, cropPic自picEqReport.gif裁切之結果
+                let buffCrop = fs.readFileSync(`${fdResult}/${eqs[0].id}/picEqIntensityList.gif`)
 
-            //fnsDwCurrent, 結束前fdDwAttime已完全同步至fdDwCurrent
-            let fnsDwCurrent = fs.readdirSync(fdDwCurrent).sort()
+                //fnsDwCurrent, 結束前fdDwAttime已完全同步至fdDwCurrent
+                let fnsDwCurrent = fs.readdirSync(fdDwCurrent).sort()
 
-            pm.resolve({ ms, fnsResult, buffCrop, fnsDwCurrent })
+                pm.resolve({ ms, fnsResult, buffCrop, fnsDwCurrent })
+            }
+            catch (err) {
+                pm.reject(err)
+            }
         })
 
-        let r = await pm
+        let r = await pm.catch(async(err) => {
+            await srv.close()
+            throw err
+        })
 
         //metaCrop, 裁切後圖檔之尺寸
         r.metaCrop = await sharp(r.buffCrop).metadata()

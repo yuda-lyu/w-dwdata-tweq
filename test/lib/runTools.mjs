@@ -72,12 +72,12 @@ let addUndo = (f) => {
 }
 
 
-//restoreAll, 還原fs替身(同一函數疊加多個替身時須後建者先還原)、其他替換並拆除連結
+//restoreAll, 還原fs替身與其他替換(同一函數疊加多個替身時須後建者先還原)並拆除連結
 let restoreAll = () => {
     _.each(mocks.splice(0).reverse(), (m) => {
         m.restore()
     })
-    _.each(undos.splice(0), (f) => {
+    _.each(undos.splice(0).reverse(), (f) => {
         f()
     })
     _.each(links.splice(0), (fp) => {
@@ -283,12 +283,17 @@ let readHash = (fd) => {
 }
 
 
-//readCurrent, 讀取fdDwCurrent內各數據檔, 回傳主鍵值對芮氏規模
+//readCurrent, 讀取fdDwCurrent內各數據檔, 回傳主鍵值對芮氏規模, 不是數據檔者(測試所放之子資料夾、無效檔等)為檔名對null
 let readCurrent = (fd) => {
     let r = {}
     _.each(fs.readdirSync(fd).sort(), (fn) => {
-        let o = JSON.parse(fs.readFileSync(`${fd}/${fn}`, 'utf8'))
-        r[o.id] = o.ml
+        try {
+            let o = JSON.parse(fs.readFileSync(`${fd}/${fn}`, 'utf8'))
+            r[o.id] = o.ml
+        }
+        catch (err) {
+            r[fn] = null
+        }
     })
     return r
 }
@@ -339,14 +344,20 @@ let run = async(fds, opt = {}) => {
         }
     })
     ev.on('end', (res) => {
-        pm.resolve({
-            res,
-            evs,
-            evsAll,
-            current: readCurrent(fds.fdDwCurrent),
-            attime: fs.readdirSync(fds.fdDwAttime).sort(),
-            result: fs.existsSync(fds.fdResult) && fs.statSync(fds.fdResult).isDirectory() ? readTree(fds.fdResult) : null,
-        })
+        //事件函數內之拋錯不會傳出, 須轉為reject, 否則測試只能等到逾時
+        try {
+            pm.resolve({
+                res,
+                evs,
+                evsAll,
+                current: readCurrent(fds.fdDwCurrent),
+                attime: fs.existsSync(fds.fdDwAttime) ? fs.readdirSync(fds.fdDwAttime).sort() : null,
+                result: fs.existsSync(fds.fdResult) && fs.statSync(fds.fdResult).isDirectory() ? readTree(fds.fdResult) : null,
+            })
+        }
+        catch (err) {
+            pm.reject(err)
+        }
     })
     return pm
 }
@@ -443,9 +454,11 @@ let evsItemFail = (mode, id, msg, code) => {
 }
 
 
-//resOf, 本輪結果預期內容
-let resOf = ({ add = [], modify = [], remove = [], failed = [], msgCancel = '' } = {}) => {
-    return { success: { add, modify, remove }, failed, msgCancel }
+//resOf, 本輪結果預期內容; compare之新增、變更與刪除筆數為各該模式成功與失敗之項數; same為比對相同之項數, 有未變更項或取消原因為'no difference'者須明給; 取消而未給same者為未完成比對, compare為null
+let resOf = ({ add = [], modify = [], remove = [], failed = [], msgCancel = '', same = null } = {}) => {
+    let num = (mode, ids) => ids.length + failed.filter((v) => v.mode === mode).length
+    let compare = { numRemove: num('remove', remove), numAdd: num('add', add), numModify: num('modify', modify), numSame: same === null ? 0 : same }
+    return { success: { add, modify, remove }, failed, msgCancel, compare: msgCancel !== '' && same === null ? null : compare }
 }
 
 

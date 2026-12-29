@@ -1,7 +1,9 @@
+import get from 'lodash-es/get.js'
 import map from 'lodash-es/map.js'
 import join from 'lodash-es/join.js'
 import isday from 'wsemi/src/isday.mjs'
 import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
+import cancelBody from './cancelBody.mjs'
 
 
 //TIMEOUT_MS, 單次請求之時限(ms), 含讀取回應本文
@@ -29,6 +31,8 @@ let stringify = (obj) => {
  *
  * @param {String} dayStart 輸入數據開始日字串，需為'YYYY-MM-DD'格式之有效日期，如'2022-12-24'
  * @param {String} dayEnd 輸入數據結束日字串，需為'YYYY-MM-DD'格式之有效日期，如'2022-12-31'
+ * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Boolean} [opt.useShowLog=true] 輸入下載失敗時是否輸出訊息至console布林值，非布林值視同預設，預設true
  * @returns {Promise} 回傳Promise，resolve回傳氣象署之原始數據物件，下載失敗時於console輸出一列固定訊息並回傳null。回應非2xx者為'can not download eqs, status[<HTTP狀態碼>]'；其他(連線失敗、逾時、回應非JSON等)為'can not download eqs (<錯誤類別> <錯誤代碼>)'(無可列之代碼者只有類別，逾時為DOMException)，不含原錯誤訊息與回應內容
  * @example
  *
@@ -43,7 +47,7 @@ let stringify = (obj) => {
  * // }
  *
  */
-let downloadEqs = async(dayStart, dayEnd) => {
+let downloadEqs = async(dayStart, dayEnd, opt = {}) => {
 
     //check dayStart, isday須為'YYYY-MM-DD'格式且日期確實存在, 可擋下dayjs非嚴格解析之溢位(如'2022-02-30'會被解為2022-03-02)
     if (!isday(dayStart)) {
@@ -54,6 +58,9 @@ let downloadEqs = async(dayStart, dayEnd) => {
     if (!isday(dayEnd)) {
         throw new Error(`invalid dayEnd: must be a valid day in YYYY-MM-DD`)
     }
+
+    //useShowLog
+    let useShowLog = get(opt, 'useShowLog') !== false
 
     let url = 'https://scweb.cwa.gov.tw/zh-tw/earthquake/ajaxhandler'
 
@@ -155,7 +162,10 @@ let downloadEqs = async(dayStart, dayEnd) => {
 
         //check, fetch於非2xx時不拋錯, 須自行檢查
         if (!res.ok) {
-            console.log(`can not download eqs, status[${res.status}]`)
+            await cancelBody(res)
+            if (useShowLog) {
+                console.log(`can not download eqs, status[${res.status}]`)
+            }
             return null
         }
 
@@ -164,7 +174,9 @@ let downloadEqs = async(dayStart, dayEnd) => {
     }
     catch (err) {
         //不印原錯誤物件: 回應非JSON時其訊息帶回應內容之片段, 連線錯誤帶對端位址
-        console.log(`can not download eqs ${getDiagBriefErr(err, { format: 'text', nested: ['cause'], types: ['DOMException'] })}`)
+        if (useShowLog) {
+            console.log(`can not download eqs ${getDiagBriefErr(err, { format: 'text', nested: ['cause'], types: ['DOMException'] })}`)
+        }
     }
 
     return r

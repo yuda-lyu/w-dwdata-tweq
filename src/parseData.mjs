@@ -1,12 +1,14 @@
 import get from 'lodash-es/get.js'
 import map from 'lodash-es/map.js'
 import trim from 'lodash-es/trim.js'
+import isarr from 'wsemi/src/isarr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isnum from 'wsemi/src/isnum.mjs'
 import cint from 'wsemi/src/cint.mjs'
 import time2day from 'wsemi/src/time2day.mjs'
 
 
+//parseData, 將氣象署之原始數據物件o轉為地震數據陣列; 下載失敗(null)、沒有data欄(含null)與空陣列回傳空陣列, data給了而不是陣列者拋固定訊息之錯誤
 let parseData = (o) => {
     //heads:
     //   "eArea": "小區域有感地震",
@@ -33,7 +35,12 @@ let parseData = (o) => {
     //   "gRadius": "半徑",
     //   "eFar": "遠地地震"
 
-    let data = get(o, 'data', [])
+    let data = get(o, 'data') ?? []
+
+    //check, 不是陣列者(字串、物件等)不得當成地震數據轉換
+    if (!isarr(data)) {
+        throw new Error('invalid downloaded data: must be an array')
+    }
 
     let rs = map(data, (v) => {
         //value:

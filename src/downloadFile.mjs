@@ -3,6 +3,7 @@ import pmRetry from 'wsemi/src/pmRetry.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import fsWriteBufferAtomic from 'wsemi/src/fsWriteBufferAtomic.mjs'
 import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
+import cancelBody from './cancelBody.mjs'
 
 
 //MAX_ATTEMPTS, 最多嘗試次數(含首次)
@@ -26,8 +27,8 @@ let hideUrl = (err, url) => {
 }
 
 
-//attempt, 單次嘗試, 失敗時於console輸出一列固定訊息後拋錯: 回應非2xx者帶狀態碼, 其他帶錯誤類別與代碼(同downloadEqs)
-let attempt = async (url, fp) => {
+//attempt, 單次嘗試, 失敗時於console輸出一列固定訊息(useShowLog為true時)後拋錯: 回應非2xx者帶狀態碼, 其他帶錯誤類別與代碼(同downloadEqs)
+let attempt = async (url, fp, useShowLog) => {
 
     //status, 回應非2xx時之HTTP狀態碼
     let status = null
@@ -40,6 +41,7 @@ let attempt = async (url, fp) => {
         //check, fetch於非2xx時不拋錯, 須自行檢查
         if (!res.ok) {
             status = res.status
+            await cancelBody(res)
             throw new Error(`can not download file, status[${res.status}]: ${res.statusText}`)
         }
 
@@ -53,17 +55,20 @@ let attempt = async (url, fp) => {
     }
     catch (err) {
         //不印原錯誤物件: 其堆疊帶本機路徑, 連線錯誤帶對端位址, 網址不能解析者帶完整網址
-        let brief = status === null ? ` ${getDiagBriefErr(err, { format: 'text', nested: ['cause'], types: ['DOMException'] })}` : `, status[${status}]`
-        console.log(`can not download file${brief}`)
+        if (useShowLog) {
+            let brief = status === null ? ` ${getDiagBriefErr(err, { format: 'text', nested: ['cause'], types: ['DOMException'] })}` : `, status[${status}]`
+            console.log(`can not download file${brief}`)
+        }
         throw hideUrl(err, url)
     }
 
 }
 
 
-//downloadFile, 下載url存為fp, 失敗最多嘗試MAX_ATTEMPTS次, 成功即返回; 全部失敗reject最後一次嘗試之錯誤
-let downloadFile = async (url, fp) => {
-    await pmRetry(() => attempt(url, fp), { maxAttempts: MAX_ATTEMPTS, delayMs: DELAY_MS })
+//downloadFile, 下載url存為fp, 失敗最多嘗試MAX_ATTEMPTS次, 成功即返回; 全部失敗reject最後一次嘗試之錯誤; opt.useShowLog為false時不輸出至console, 其餘視同預設true
+let downloadFile = async (url, fp, opt = {}) => {
+    let useShowLog = get(opt, 'useShowLog') !== false
+    await pmRetry(() => attempt(url, fp, useShowLog), { maxAttempts: MAX_ATTEMPTS, delayMs: DELAY_MS })
 }
 
 

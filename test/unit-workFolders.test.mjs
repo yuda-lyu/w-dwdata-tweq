@@ -5,12 +5,13 @@ import util from 'util'
 import _ from 'lodash-es'
 import assert from 'assert'
 import WDwdataTweq from '../src/WDwdataTweq.mjs'
-import { dayStart, dayEnd, keysFolder, addUndo, restoreAll, cleanRoot, mkJunction, mkOutside, mockFailReal, readHash, run, resOf } from './lib/runTools.mjs'
+import { dayStart, dayEnd, keysFolder, addUndo, restoreAll, cleanRoot, mkJunction, mkMountJunction, mkOutside, mockFail, mockFailReal, readTree, readHash, funDownloadOf, run, resOf } from './lib/runTools.mjs'
 
 
 //規格(sgud/rule/rulebook.md第3節R-FSE-05):
 //各工作資料夾(fdTagRemove、fdDwAttime、fdDwCurrent、fdResult、fdResultTemp、fdTaskCpActualSrc、fdTaskCpSrc)須兩兩不同且互不包含, 違者建構即以固定訊息拒絕(不回顯路徑)且不建立任何資料夾;
 //以實際位置判定(wsemi fsIsPathOverlap: 跟進junction與符號連結, 尚未存在者依最長之既存上層推算), 判不出實際位置者以另一固定訊息拒絕, 不當成沒有重疊; 不重疊之設定照舊
+//R-FSE-12: fdDwAttime與fdDwCurrent本身為連結者於建構即拒絕且不建立任何資料夾, 其他五個資料夾與各資料夾之上層可為連結
 //不連外部網站: funDownload一律自訂, fetch以替身拋錯
 describe('workFolders', function() {
 
@@ -263,15 +264,91 @@ describe('workFolders', function() {
         assert.ok(!util.inspect(err).includes('_tmp'), '錯誤物件不得帶路徑')
     })
 
-    it('test workFolders: 工作資料夾為指向他處資料夾之junction時視為可用之資料夾', async function() {
+    //keysNoLink, 本身不得為連結之工作資料夾鍵
+    let keysNoLink = ['fdDwAttime', 'fdDwCurrent']
+
+    it('test workFolders: fdDwAttime與fdDwCurrent以外之工作資料夾為指向他處資料夾之junction時照常執行, 本輪不取消且結果正確', async function() {
         let base = `${fdRoot}/junctionFolder`
         let fds = getFds(base)
         fs.mkdirSync(base, { recursive: true })
-        for (let k of keysCreated) {
+        let keysLink = _.difference(keysFolder, keysNoLink)
+        for (let k of keysLink) {
             mkJunction(mkOutside(`${base}/real-${k}`), fds[k])
         }
-        let r = await build(fds)
-        assert.strict.deepEqual(r, { rejected: false, msg: '' })
+        let eq = { id: '114115', ml: '5.1' }
+        let funs = { funDownload: funDownloadOf(fds, eq), funAdd: async(v) => fs.writeFileSync(`${fds.fdResult}/${v.id}.txt`, v.ml, 'utf8') }
+        let r1 = await run(fds, funs)
+        assert.strict.deepEqual(r1.res, resOf({ add: ['114115'] }))
+        assert.strict.deepEqual(r1.evs, [])
+        assert.strict.deepEqual(r1.current, { 114115: '5.1' })
+        assert.strict.deepEqual(r1.result, ['114115.txt', 'keep.txt'])
+        let r2 = await run(fds, funs)
+        assert.strict.deepEqual(r2.res, resOf({ msgCancel: 'no difference', same: 1 }))
+        for (let k of keysLink) {
+            assert.strict.deepEqual([k, fs.lstatSync(fds[k]).isSymbolicLink()], [k, true])
+        }
+    })
+
+    //msgLink, 工作資料夾本身為連結之固定訊息
+    let msgLink = (k) => `invalid ${k}: must not be a symbolic link or junction`
+
+    it('test workFolders: fdDwAttime或fdDwCurrent本身為連結(各種路徑寫法)時以固定訊息拒絕, 不建立任何資料夾, 連結與其目標不變', async function() {
+        for (let k of keysNoLink) {
+            let base = `${fdRoot}/linkSelf/${k}`
+            let fds = getFds(base)
+            fs.mkdirSync(base, { recursive: true })
+            mkJunction(mkOutside(`${base}/real`), fds[k])
+            let forms = [fds[k], `${fds[k]}/`, path.resolve(fds[k]), `${base}/x/../${k}`]
+            for (let v of forms) {
+                let r = await buildRejected(base, { ...fds, [k]: v })
+                assert.strict.deepEqual([v, r.rejected, r.msg], [v, true, msgLink(k)])
+                assert.strict.deepEqual(r.after, r.before)
+            }
+        }
+    })
+
+    it('test workFolders: fdDwAttime或fdDwCurrent本身為掛載點型junction時以固定訊息拒絕, 連結與其目標不變', async function() {
+        for (let k of keysNoLink) {
+            let base = `${fdRoot}/linkMount/${k}`
+            let fds = getFds(base)
+            fs.mkdirSync(base, { recursive: true })
+            let fdReal = mkOutside(`${base}/real`)
+            if (!mkMountJunction(fdReal, fds[k])) {
+                this.skip() //僅Windows可建掛載點型junction
+            }
+            let r = await buildRejected(base, fds)
+            assert.strict.deepEqual([k, r.rejected, r.msg], [k, true, msgLink(k)])
+            assert.strict.deepEqual(r.after, r.before)
+        }
+    })
+
+    it('test workFolders: fdDwAttime與fdDwCurrent之上層為連結時照常執行', async function() {
+        let base = `${fdRoot}/linkParent`
+        fs.mkdirSync(base, { recursive: true })
+        mkJunction(mkOutside(`${base}/real`), `${base}/alias`)
+        let fds = { ...getFds(base), fdDwAttime: `${base}/alias/attime`, fdDwCurrent: `${base}/alias/current` }
+        for (let k of keysNoLink) {
+            fs.mkdirSync(fds[k])
+        }
+        let r = await run(fds, { funDownload: funDownloadOf(fds, { id: '114115', ml: '5.1' }), funAdd: async() => {} })
+        assert.strict.deepEqual(r.res, resOf({ add: ['114115'] }))
+        assert.strict.deepEqual(r.current, { 114115: '5.1' })
+        assert.strict.deepEqual(readTree(`${base}/real`), ['attime/', 'attime/114115.json', 'current/', 'current/114115.json', 'keep.txt'])
+    })
+
+    it('test workFolders: fdDwAttime或fdDwCurrent之種類無從判定(取狀態遭拒)時以固定訊息拒絕, 系統錯誤碼設於code, 不建立任何資料夾', async function() {
+        for (let k of keysNoLink) {
+            let base = `${fdRoot}/linkUnknown/${k}`
+            let fds = getFds(base)
+            fs.mkdirSync(fds[k], { recursive: true })
+            let before = readHash(base)
+            let m = mockFail('lstatSync', fds[k], 'EACCES')
+            let err = await WDwdataTweq(dayStart, dayEnd, { ...fds, useShowLog: false, funDownload: async() => [] }).then(() => null, (e) => e)
+            assert.ok(m.hit() >= 1, '替身須實際被呼叫')
+            m.restore()
+            assert.strict.deepEqual([k, err && err.message, { ...err }], [k, msgFolder(k), { code: 'EACCES' }])
+            assert.strict.deepEqual(readHash(base), before)
+        }
     })
 
 })

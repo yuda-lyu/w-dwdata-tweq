@@ -243,7 +243,7 @@ describe('parseData', function() {
 
                 cwa.rows = [getRow(115), getRow(116)]
                 let r2 = await run(fds, opt)
-                assert.strict.deepEqual(r2.res, resOf({ msgCancel: 'no difference' }))
+                assert.strict.deepEqual(r2.res, resOf({ msgCancel: 'no difference', same: 2 }))
                 assert.strict.deepEqual(calls, [])
 
             })
@@ -262,7 +262,7 @@ describe('parseData', function() {
 
             cwa.rows = [getRow(115), rowWithTime(116, () => '2025/08/22 11:31:41')]
             let r = await run(fds, opt)
-            assert.strict.deepEqual(r.res, resOf({ modify: [tag116] }))
+            assert.strict.deepEqual(r.res, resOf({ modify: [tag116], same: 1 }))
             let o = JSON.parse(fs.readFileSync(`${fds.fdDwAttime}/${tag116}.json`, 'utf8'))
             assert.strict.deepEqual(_.pick(o, ['id', 'time', 'timeTag']), { id: '', time: '', timeTag: '' })
 

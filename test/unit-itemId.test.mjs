@@ -8,10 +8,10 @@ import genEq, { eq114115, eq114116, eq114116m } from './lib/genEqs.mjs'
 import { dayStart, dayEnd, treeOfPics, restoreAll, cleanRoot, initFolders, readHash, run, failedOf, resOf, funDownloadOf, getRow, useCwa } from './lib/runTools.mjs'
 
 
-//規格(sgud/rule/rulebook.md第3節R-FSE-07): 預設funRemove、funAdd與funModify組出結果資料夾路徑前, 主鍵值字串化後須非空、非'.'與'..'、不含'/'、反斜線與NUL,
-//Windows另不得含冒號、< > " | ? *與控制字元(以wsemi之isFileName判定; 平台以參數注入, 預設執行平台), 預設funAdd與funModify於Windows另拒尾端之點或空白與保留裝置名(預設funRemove不另拒, 使既有者仍可刪除),
-//且組出之路徑須嚴格位於fdResult內; 不符者該項列failed(固定訊息, 不回顯主鍵值)、不動任何檔案、不下載圖檔; 正常主鍵值照舊
-//預設funDownload以同一口徑判定主鍵值, 不符者不寫任何檔而仍列入清單, 由逐項函數列failed, 本輪不取消
+//規格(sgud/rule/rulebook.md第3節R-FSE-07、R-FSE-13):
+//預設funDownload、funAdd與funModify: 主鍵值字串化後之<主鍵值>與<主鍵值>.json皆須能作Windows之檔名, 各平台一致(非空、非'.'與'..'、不含分隔字元、NUL、冒號、< > " | ? *與控制字元、不為保留裝置名、不以點或空白結尾),
+//<主鍵值>.json至多255個字元, 同一輪清單內與較前之項僅大小寫不同者視同不符; 不符者不寫任何檔、不下載圖檔、列failed(固定訊息, 不回顯主鍵值), 本輪不取消, 正常主鍵值照舊
+//預設funRemove只要求於執行平台為單一名稱(以wsemi之isFileName判定, 平台以參數注入、預設執行平台), 使舊版所留之結果資料夾仍可刪除; 組出之路徑皆須嚴格位於fdResult內
 //例外: 主鍵值不是非空字串或有限數字者於比對階段取消該輪, 不列入failed, 不呼叫任何處理函數
 //各案之fdResult置於夾具outer/mid之下, outer內另放置旁證檔案與資料夾
 describe('itemId', function() {
@@ -26,21 +26,21 @@ describe('itemId', function() {
     //idsBad, 不能作為單一名稱之主鍵值(空字串者排程器於比對階段即拒絕, 另以chkPath驗)
     let idsBad = ['..', '.', 'a/b', 'a\\b', '../sibling', '..\\sibling', 'a\0b']
 
-    //idsColon, Windows上不合格之含冒號主鍵值: 一般寫法, 以及以同層既有項目114199組成之資料流寫法
+    //idsColon, 含冒號之主鍵值(預設funRemove僅Windows不合格): 一般寫法, 以及以同層既有項目114199組成之資料流寫法
     let idsColon = ['x:y', 'x:y:z', '114199::$INDEX_ALLOCATION', '114199:$I30:$INDEX_ALLOCATION']
 
-    //idsReserved, Windows上不合格之含禁用字元主鍵值; idsControl, 含控制字元(0x01~0x1F)者
+    //idsReserved, 含Windows禁用字元之主鍵值(預設funRemove僅Windows不合格); idsControl, 含控制字元(0x01~0x1F)者
     let idsReserved = ['a<b', 'a>b', 'a"b', 'a|b', 'a?b', 'a*b']
     let idsControl = ['a\u0001b', 'a\tb', 'a\nb', 'a\u001fb']
 
-    //idsWin, 僅Windows上不合格者(各平台皆合格以外之寫法全集)
+    //idsWin, 刪除時僅Windows上不合格者(各平台皆合格以外之寫法全集)
     let idsWin = [...idsColon, ':y', 'x:', ...idsReserved, '<', '|', '?', '*', ...idsControl, '\u0001', '114115\n']
 
-    //idsLoose, Windows上仍合格者: 尾端點或空白、保留裝置名、DEL、全形標點與其他ASCII符號不拒
-    let idsLoose = ['a.', 'a ', 'CON', 'nul', '..a', 'a..', '...', ' ', 'a\u007fb', 'a%b', 'a^b', 'a\'b', 'a;b', '[a]', 'a：b', 'a？b']
+    //idsLegit, 各平台皆合格者: 以點起首、DEL、全形標點與其他ASCII符號不拒
+    let idsLegit = ['..a', 'a.b', 'a\u007fb', 'a%b', 'a^b', 'a\'b', 'a;b', '[a]', 'a：b', 'a？b', 'CONSOLE', 'a.CON']
 
-    //idsOdd, Windows上可刪除而不可新增、變更者: 尾端點或空白、保留裝置名(含加副檔名者)
-    let idsOdd = ['a.', 'a ', 'CON', 'nul', 'a..', '...', ' ', 'nul.txt', 'aux.c']
+    //idsOdd, 各平台皆可刪除而不可寫入、新增、變更者: 尾端點或空白、保留裝置名(含加副檔名者)
+    let idsOdd = ['a.', 'a ', 'CON', 'nul', 'a..', '...', ' ', 'nul.txt', 'aux.c', 'CON.1']
 
     //idsNever, 各平台皆不合格者
     let idsNever = ['', '.', '..', 'a/b', '/', 'a\\b', '\\', 'a\0b']
@@ -191,17 +191,11 @@ describe('itemId', function() {
         await testRemove('colonRemove', idsColon)
     })
 
-    it('test itemId: Windows上預設funAdd對含冒號之主鍵值逐項列failed且不下載圖檔, fdResult內他項與其上層不變, 正常主鍵值照常產生', async function() {
-        if (process.platform !== 'win32') {
-            this.skip() //其他平台冒號為合法檔名字元
-        }
+    it('test itemId: 預設funAdd對含冒號之主鍵值逐項列failed且不下載圖檔, fdResult內他項與其上層不變, 正常主鍵值照常產生', async function() {
         await testAdd('colonAdd', idsColon)
     })
 
-    it('test itemId: Windows上預設funModify對含冒號之主鍵值逐項列failed且不下載圖檔, fdResult內他項與其上層不變, 正常主鍵值照常更新', async function() {
-        if (process.platform !== 'win32') {
-            this.skip() //其他平台冒號為合法檔名字元
-        }
+    it('test itemId: 預設funModify對含冒號之主鍵值逐項列failed且不下載圖檔, fdResult內他項與其上層不變, 正常主鍵值照常更新', async function() {
         await testModify('colonModify', idsColon)
     })
 
@@ -212,41 +206,30 @@ describe('itemId', function() {
         await testRemove('winRemove', [...idsReserved, ...idsControl])
     })
 
-    it('test itemId: Windows上預設funAdd對含禁用字元與控制字元之主鍵值逐項列failed且不下載圖檔, fdResult內外之檔案與資料夾不變, 正常主鍵值照常產生', async function() {
-        if (process.platform !== 'win32') {
-            this.skip() //其他平台此類字元為合法檔名字元
-        }
+    it('test itemId: 預設funAdd對含禁用字元與控制字元之主鍵值逐項列failed且不下載圖檔, fdResult內外之檔案與資料夾不變, 正常主鍵值照常產生', async function() {
         await testAdd('winAdd', [...idsReserved, ...idsControl])
     })
 
-    it('test itemId: Windows上預設funModify對含禁用字元與控制字元之主鍵值逐項列failed且不下載圖檔, fdResult內外之檔案與資料夾不變, 正常主鍵值照常更新', async function() {
-        if (process.platform !== 'win32') {
-            this.skip() //其他平台此類字元為合法檔名字元
-        }
+    it('test itemId: 預設funModify對含禁用字元與控制字元之主鍵值逐項列failed且不下載圖檔, fdResult內外之檔案與資料夾不變, 正常主鍵值照常更新', async function() {
         await testModify('winModify', [...idsReserved, ...idsControl])
     })
 
-    it('test itemId: Windows上預設funAdd對保留裝置名與以點、空白結尾之主鍵值逐項列failed且不下載圖檔, 不建立任何項目, 正常主鍵值照常產生', async function() {
-        if (process.platform !== 'win32') {
-            this.skip() //其他平台為一般名稱
-        }
+    it('test itemId: 預設funAdd對保留裝置名與以點、空白結尾之主鍵值逐項列failed且不下載圖檔, 不建立任何項目, 正常主鍵值照常產生', async function() {
         await testAdd('oddAdd', idsOdd)
     })
 
-    it('test itemId: Windows上預設funModify對保留裝置名與以點、空白結尾之主鍵值逐項列failed且不下載圖檔, 既有之結果資料夾不變(不移至暫存資料夾), 正常主鍵值照常更新', async function() {
-        if (process.platform !== 'win32') {
-            this.skip() //其他平台為一般名稱
-        }
+    it('test itemId: 預設funModify對保留裝置名與以點、空白結尾之主鍵值逐項列failed且不下載圖檔, 既有之結果資料夾不變(不移至暫存資料夾), 正常主鍵值照常更新', async function() {
         await testModify('oddModify', idsOdd, idsOdd)
     })
 
-    it('test itemId: 既有之結果資料夾名為保留裝置名或以點、空白結尾時, 預設funRemove照常刪除', async function() {
+    it('test itemId: 既有之結果資料夾名不能再新增(保留裝置名、以點或空白結尾, 其他平台另含冒號與禁用字元)時, 預設funRemove照常刪除', async function() {
         let c = initCase('oddRemove')
         let before = readHash(c.fdOuter)
-        addOld(c, idsOdd)
+        let ids = process.platform === 'win32' ? idsOdd : [...idsOdd, ...idsColon, ...idsReserved]
+        addOld(c, ids)
         let keeper = getItem('114117', eq114116)
-        let r = await run(c.fds, { funGetCurrent: async() => [...idsOdd.map((id) => getItem(id)), keeper], funDownload: funDownloadOf(c.fds, keeper) })
-        assert.strict.deepEqual({ ...r.res, success: { ...r.res.success, remove: _.sortBy(r.res.success.remove) } }, resOf({ remove: _.sortBy(idsOdd) }))
+        let r = await run(c.fds, { funGetCurrent: async() => [...ids.map((id) => getItem(id)), keeper], funDownload: funDownloadOf(c.fds, keeper) })
+        assert.strict.deepEqual({ ...r.res, success: { ...r.res.success, remove: _.sortBy(r.res.success.remove) } }, resOf({ remove: _.sortBy(ids), same: 1 }))
         assert.strict.deepEqual(readHash(c.fdOuter), before)
     })
 
@@ -335,85 +318,185 @@ describe('itemId', function() {
         await testDownload('downloadNames', ['..', '.', 'a/b', 'a\0b'])
     })
 
-    it('test itemId: Windows上預設funDownload對含冒號之主鍵值不寫任何檔, 本輪不取消, 該項列failed、他項照常', async function() {
-        if (process.platform !== 'win32') {
-            this.skip() //其他平台冒號為合法檔名字元
-        }
+    it('test itemId: 預設funDownload對含冒號之主鍵值不寫任何檔, 本輪不取消, 該項列failed、他項照常', async function() {
         await testDownload('downloadColon', ['x:y', 'x:y:z', 'loc-good::$INDEX_ALLOCATION', 'loc-good:$I30:$INDEX_ALLOCATION'])
     })
 
-    it('test itemId: Windows上預設funDownload對含禁用字元之主鍵值不寫任何檔而逐項列failed, 本輪不取消, 他項照常', async function() {
-        if (process.platform !== 'win32') {
-            this.skip() //其他平台此類字元為合法檔名字元
-        }
+    it('test itemId: 預設funDownload對含禁用字元之主鍵值不寫任何檔而逐項列failed, 本輪不取消, 他項照常', async function() {
         await testDownload('downloadReserved', idsReserved)
     })
 
-    it('test itemId: Windows上預設funDownload對含控制字元之主鍵值不寫任何檔而逐項列failed, 本輪不取消, 他項照常', async function() {
-        if (process.platform !== 'win32') {
-            this.skip() //其他平台此類字元為合法檔名字元
-        }
+    it('test itemId: 預設funDownload對含控制字元之主鍵值不寫任何檔而逐項列failed, 本輪不取消, 他項照常', async function() {
         await testDownload('downloadControl', idsControl)
     })
 
-    //judge, 以指定平台判定各主鍵值, 回傳isItemName結果與getFdItem結果(拋錯者為錯誤訊息)
+    it('test itemId: 預設funDownload對保留裝置名與以點、空白結尾之主鍵值不寫任何檔而逐項列failed, 本輪不取消, 他項照常', async function() {
+        await testDownload('downloadOdd', ['CON', 'CON.1', 'nul.txt', 'a.', 'a '])
+    })
+
+    //long, 長度為n之主鍵值
+    let long = (n) => 'k'.repeat(n)
+
+    it('test itemId: <主鍵值>.json逾255個字元之項不寫任何檔而逐項列failed且不下載圖檔, 本輪不取消, 恰255個字元者照常', async function() {
+        let c = initCase('long')
+        let cwa = useCwa(srv)
+        let locs = ['short', long(250), long(251), long(300)]
+        cwa.rows = locs.map((loc, i) => getRow(115 + i, '', loc))
+        let numReqs = srv.reqs.length
+
+        let r = await run(c.fds, { keyId: 'location' })
+        let failed = sortById(_.flatten([long(251), long(300)].map((id) => failedOf('add', id))))
+        assert.strict.deepEqual({ ...r.res, failed: sortById(r.res.failed) }, resOf({ add: [long(250), 'short'], failed }))
+        assert.strict.deepEqual(msgsError(r), [msgName])
+        assert.strict.deepEqual(r.attime, [`${long(250)}.json`, 'short.json'])
+        assert.strict.deepEqual(r.current, { 114115: '5.0', 114116: '5.1' })
+        assert.strict.deepEqual(srv.reqs.length - numReqs, 8, '僅合格2項之圖檔被下載')
+    })
+
+    it('test itemId: 同一輪清單內與較前之項僅大小寫不同者視同不能作檔名, 不寫任何檔、不下載圖檔而列failed, 較前者照常, 各輪一致', async function() {
+        let c = initCase('caseDup')
+        let cwa = useCwa(srv)
+        //預設funDownload由末筆往前處理, 故較前者為末筆之abc; ABD與其他項不重複
+        cwa.rows = ['ABC', 'Abc', 'ABD', 'abc'].map((loc, i) => getRow(115 + i, '', loc))
+        let failed = sortById(_.flatten(['ABC', 'Abc'].map((id) => failedOf('add', id))))
+        let result = treeOfPics('ABD', 'abc')
+        let isNew = (v) => !v.startsWith('114199/') && !v.startsWith('a/')
+
+        let numReqs = srv.reqs.length
+        let r1 = await run(c.fds, { keyId: 'location' })
+        assert.strict.deepEqual({ ...r1.res, failed: sortById(r1.res.failed) }, resOf({ add: ['abc', 'ABD'], failed }))
+        assert.strict.deepEqual(msgsError(r1), [msgName])
+        assert.strict.deepEqual(r1.attime, ['ABD.json', 'abc.json'])
+        assert.strict.deepEqual(r1.current, { 114117: '5.2', 114118: '5.3' })
+        assert.strict.deepEqual(r1.result.filter(isNew), result)
+        assert.strict.deepEqual(srv.reqs.length - numReqs, 8, '僅合格2項之圖檔被下載')
+
+        let r2 = await run(c.fds, { keyId: 'location' })
+        assert.strict.deepEqual({ ...r2.res, failed: sortById(r2.res.failed) }, resOf({ failed, same: 2 }))
+        assert.strict.deepEqual(r2.current, r1.current)
+        assert.strict.deepEqual(r2.result, r1.result)
+        assert.strict.deepEqual(srv.reqs.length - numReqs, 8, '未變更者不重新下載')
+    })
+
+    it('test itemId: 自訂funDownload之清單內僅大小寫不同者, 預設funAdd與funModify亦列failed且不覆蓋較前者之結果', async function() {
+        let c = initCase('caseDupCustom')
+        let first = getItem('Key', eq114116)
+        let numReqs = srv.reqs.length
+        let r1 = await run(c.fds, { funGetCurrent: async() => [getItem('KEY')], funDownload: async() => [first, getItem('key'), { ...getItem('KEY'), ml: '9.9' }] })
+        assert.strict.deepEqual({ ...r1.res, failed: sortById(r1.res.failed) }, resOf({ add: ['Key'], failed: sortById([...failedOf('add', 'key'), ...failedOf('modify', 'KEY')]) }))
+        assert.strict.deepEqual(msgsError(r1), [msgName])
+        assert.strict.deepEqual(r1.result.filter((v) => v.toLowerCase().startsWith('key')), treeOfPics('Key'))
+        assert.strict.deepEqual(srv.reqs.length - numReqs, 4)
+    })
+
+    it('test itemId: 主鍵值為數字者字串化後與較前之項僅大小寫不同時, 亦列failed且不覆蓋較前者之結果', async function() {
+        let c = initCase('caseDupNumber')
+        let numReqs = srv.reqs.length
+        let r1 = await run(c.fds, { funGetCurrent: async() => [], funDownload: async() => [getItem('1E+21', eq114116), getItem(1e21)] })
+        assert.strict.deepEqual(r1.res, resOf({ add: ['1E+21'], failed: failedOf('add', 1e21) }))
+        assert.strict.deepEqual(msgsError(r1), [msgName])
+        assert.strict.deepEqual(r1.result.filter((v) => v.toLowerCase().startsWith('1e+21')), treeOfPics('1E+21'))
+        assert.strict.deepEqual(srv.reqs.length - numReqs, 4)
+    })
+
+    it('test itemId: 前次之項改為另一種大小寫時, 舊項刪除、新項新增, 下輪無差異', async function() {
+        let c = initCase('caseRename')
+        let cwa = useCwa(srv)
+        cwa.rows = [getRow(115, '', 'abc')]
+        await run(c.fds, { keyId: 'location' })
+        cwa.rows = [getRow(115, '', 'ABC')]
+        let r1 = await run(c.fds, { keyId: 'location' })
+        assert.strict.deepEqual(r1.res, resOf({ add: ['ABC'], remove: ['abc'] }))
+        assert.strict.deepEqual(fs.readdirSync(c.fds.fdDwCurrent), ['ABC.json'])
+        assert.strict.deepEqual(r1.result.filter((v) => v.toLowerCase().startsWith('abc')), treeOfPics('ABC'))
+        let r2 = await run(c.fds, { keyId: 'location' })
+        assert.strict.deepEqual(r2.res, resOf({ msgCancel: 'no difference', same: 1 }))
+    })
+
+    it('test itemId: 部分項目失敗之輪, 列為成功之新增與變更項皆已更新至fdDwCurrent, 無未套用之紀錄', async function() {
+        let c = initCase('moved')
+        let cwa = useCwa(srv)
+        let locs = ['good', 'a.b', '..c', 'x:y', 'CON.1', 'a.', long(250), long(251)]
+        cwa.rows = locs.map((loc, i) => getRow(115 + i, '', loc))
+        let r = await run(c.fds, { keyId: 'location' })
+        assert.strict.deepEqual(r.res.failed.length, 4)
+        assert.strict.deepEqual(fs.readdirSync(c.fds.fdDwCurrent).sort(), r.res.success.add.map((id) => `${id}.json`).sort())
+        assert.strict.deepEqual(r.res.success.add.length, 4)
+        assert.strict.deepEqual(r.evsAll.filter((v) => v.event === 'move-data-to-current'), [])
+    })
+
+    //tryItem, 取得結果資料夾路徑, 拋錯者為錯誤訊息
+    let tryItem = (f) => {
+        try {
+            return f()
+        }
+        catch (err) {
+            return err.message
+        }
+    }
+
+    //judge, 以指定平台判定各主鍵值能否刪除, 回傳getFdItem結果
     let judge = async(ids, platform) => {
         let { default: chkPath } = await import('../src/chkPath.mjs')
-        return ids.map((id) => {
-            let fdItem = ''
-            try {
-                fdItem = chkPath.getFdItem('./x/fdResult', id, platform)
-            }
-            catch (err) {
-                fdItem = err.message
-            }
-            return { id, ok: chkPath.isItemName('./r', id, platform), fdItem }
-        })
+        return ids.map((id) => ({ id, fdItem: tryItem(() => chkPath.getFdItem('./x/fdResult', id, platform)) }))
+    }
+
+    //judgeNew, 判定各主鍵值能否寫入數據檔(isItemName)與新增、變更(getFdItemNew)
+    let judgeNew = async(ids) => {
+        let { default: chkPath } = await import('../src/chkPath.mjs')
+        return ids.map((id) => ({ id, ok: chkPath.isItemName('./r', id), fdItem: tryItem(() => chkPath.getFdItemNew('./x/fdResult', id)) }))
     }
 
     //expectJudge, 合格者getFdItem回傳fdResult/<主鍵值>, 不合格者為固定訊息
     let expectJudge = (ids, ok) => {
-        return ids.map((id) => ({ id, ok, fdItem: ok ? `./x/fdResult/${id}` : msgName }))
+        return ids.map((id) => ({ id, fdItem: ok ? `./x/fdResult/${id}` : msgName }))
     }
 
-    it('test itemId: 僅Windows禁用之字元(冒號、< > " | ? *、控制字元)於platform為win32時不合格, 於其他平台合格', async function() {
+    it('test itemId: 刪除時, 僅Windows禁用之字元(冒號、< > " | ? *、控制字元)於platform為win32時不合格, 於其他平台合格', async function() {
         assert.strict.deepEqual(await judge(idsWin, 'win32'), expectJudge(idsWin, false))
         for (let platform of ['linux', 'darwin']) {
             assert.strict.deepEqual(await judge(idsWin, platform), expectJudge(idsWin, true))
         }
     })
 
-    it('test itemId: 平台未給時取執行平台', async function() {
+    it('test itemId: 刪除時, 平台未給時取執行平台', async function() {
         let isOther = process.platform !== 'win32'
         assert.strict.deepEqual(await judge(idsWin), expectJudge(idsWin, isOther))
         assert.strict.deepEqual(await judge(idsWin, undefined), expectJudge(idsWin, isOther))
     })
 
-    it('test itemId: 尾端之點或空白、保留裝置名與非禁用之符號各平台皆合格', async function() {
+    it('test itemId: 刪除時, 尾端之點或空白、保留裝置名與非禁用之符號各平台皆合格', async function() {
+        let ids = [...idsLegit, ...idsOdd]
         for (let platform of ['win32', 'linux', undefined]) {
-            assert.strict.deepEqual(await judge(idsLoose, platform), expectJudge(idsLoose, true))
+            assert.strict.deepEqual(await judge(ids, platform), expectJudge(ids, true))
         }
     })
 
-    it('test itemId: getFdItemNew(新增、變更用)於platform為win32時另拒保留裝置名與以點、空白結尾者, 其餘判定同getFdItem', async function() {
+    it('test itemId: 寫入數據檔、新增與變更時, 不能作Windows檔名、保留裝置名、以點或空白結尾與過長者不合格, 不依執行平台', async function() {
+        let idsNo = [...idsNever, ...idsWin, ...idsOdd, long(251), long(300)]
+        let idsYes = [...idsLegit, 114115, long(250), 'x'.repeat(249) + '字']
+        let platformOri = Object.getOwnPropertyDescriptor(process, 'platform')
+        try {
+            for (let platform of ['win32', 'linux', 'darwin']) {
+                Object.defineProperty(process, 'platform', { ...platformOri, value: platform })
+                assert.strict.deepEqual(await judgeNew(idsNo), idsNo.map((id) => ({ id, ok: false, fdItem: msgName })))
+                assert.strict.deepEqual(await judgeNew(idsYes), idsYes.map((id) => ({ id, ok: true, fdItem: `./x/fdResult/${id}` })))
+            }
+        }
+        finally {
+            Object.defineProperty(process, 'platform', platformOri)
+        }
+    })
+
+    it('test itemId: genIsCaseDup依序判定, 與較前之另一名稱僅大小寫不同者為true, 完全相同或不同者為false, 各判定函數互不影響', async function() {
         let { default: chkPath } = await import('../src/chkPath.mjs')
-        let judgeNew = (ids, platform) => ids.map((id) => {
-            try {
-                return chkPath.getFdItemNew('./x/fdResult', id, platform)
-            }
-            catch (err) {
-                return err.message
-            }
-        })
-        let ids = _.uniq([...idsLoose, ...idsOdd, ...idsWin, ...idsNever])
-        for (let platform of ['win32', 'linux', undefined]) {
-            let isWin = (platform || process.platform) === 'win32'
-            let want = (await judge(ids, platform)).map((v) => isWin && idsOdd.includes(v.id) ? msgName : v.fdItem)
-            assert.strict.deepEqual(judgeNew(ids, platform), want)
-        }
+        let f = chkPath.genIsCaseDup()
+        let cases = [['abc', false], ['ABC', true], ['abc', false], ['Abc', true], ['abd', false], ['É', false], ['é', true], ['constructor', false], ['__proto__', false], ['__PROTO__', true]]
+        assert.strict.deepEqual(cases.map(([name]) => [name, f(name)]), cases)
+        assert.strict.deepEqual(chkPath.genIsCaseDup()('ABC'), false)
     })
 
-    it('test itemId: 空字串、.、..、含/、反斜線與NUL者各平台皆不合格', async function() {
+    it('test itemId: 刪除時, 空字串、.、..、含/、反斜線與NUL者各平台皆不合格', async function() {
         for (let platform of ['win32', 'linux', undefined]) {
             assert.strict.deepEqual(await judge(idsNever, platform), expectJudge(idsNever, false))
         }
