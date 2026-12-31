@@ -7,7 +7,7 @@ import { restoreAll, cleanRoot, initFolders, seedCurrent, readTree, funDownloadO
 
 
 //規格(sgud/rule/rulebook.md第1節R-WS-01; wsemi列舉函數之第2參數為opt, 未給opt.levelLimit即窮舉全部層級):
-//預設funGetCurrent(src/readDataItems.mjs)僅列fdDwCurrent第1層之項目(opt.levelLimit為1), 其子資料夾內之檔案不列入
+//未給funGetCurrent時由w-dwdata-builder讀取fdDwCurrent(R-FSE-10), 僅列第1層之項目, 其子資料夾內之檔案不列入
 describe('levelLimit', function() {
 
     //fdRoot, 本檔測試資料夾

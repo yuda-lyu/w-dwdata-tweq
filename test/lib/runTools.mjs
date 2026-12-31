@@ -411,10 +411,15 @@ let useCwa = (srv) => {
 }
 
 
-//assertFixedErr, 錯誤物件為固定訊息msg, 原錯誤有系統錯誤碼時另帶code, 不帶其他屬性、cause、路徑、主鍵值與原錯誤訊息
+//assertFixedErr, 錯誤物件為固定訊息msg, 原錯誤有系統錯誤碼時另帶code, 原錯誤為wsemi輸入檢測之說明字串時另帶reason(固定詞彙, 不含輸入值; 見wsemi chkFsResult), 不帶其他屬性、cause、路徑、主鍵值與原錯誤訊息
 let assertFixedErr = (errs, msg, code, id) => {
     let r = errs.map((err) => {
-        return { msg: err.message, code: err.code, cause: err.cause, keys: Object.keys(err) }
+        return { msg: err.message, code: err.code, cause: err.cause, keys: Object.keys(err).filter((k) => k !== 'reason') }
+    })
+    errs.forEach((err) => {
+        if (Object.hasOwn(err, 'reason')) {
+            assert.strict.deepEqual([err.code, /^invalid [\w.]+: must /.test(err.reason)], [undefined, true], 'reason須為固定詞彙, 且不與code並存')
+        }
     })
     let rr = [{ msg, code, cause: undefined, keys: code === undefined ? [] : ['code'] }]
     assert.strict.deepEqual(r, rr)

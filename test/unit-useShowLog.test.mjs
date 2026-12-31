@@ -1,5 +1,6 @@
 import './lib/netGuard.mjs'
 import fs from 'fs'
+import util from 'util'
 import _ from 'lodash-es'
 import assert from 'assert/strict'
 import downloadEqs from '../src/downloadEqs.mjs'
@@ -10,9 +11,9 @@ import { addUndo, restoreAll, cleanRoot, initFolders, readHash, seedCurrent, run
 
 
 //規格(sgud/rule/rulebook.md第6節R-NET-03、R-NET-04、R-NET-05):
-//1. 預設下載流程之console輸出一律依useShowLog: 原始布林false不輸出, 其餘視同預設true; 任何情形不輸出整份回應或整筆原始紀錄
+//1. 預設下載流程之console輸出一律依useShowLog: 圖檔下載之函數, 原始布林false不輸出, 其餘視同預設true; 氣象署查詢之函數自己不輸出, 失敗由錯誤事件回報; 任何情形不輸出整份回應或整筆原始紀錄
 //2. 非2xx之回應於放棄前取消其本文, 沒有本文或取消失敗者忽略, 不改變結果與訊息
-//3. 氣象署之回應有data欄而不是陣列者以固定訊息取消本輪, 各資料夾不變; 沒有該欄、null與空陣列為無數據
+//3. 氣象署之回應有data欄而不是陣列者以固定訊息(code為E_RESPONSE)取消本輪, 各資料夾不變; 沒有該欄、null與空陣列為無數據
 //不連外部網站: fetch以替身回覆, 圖檔請求轉至本機假伺服器
 describe('useShowLog', function() {
 
@@ -82,12 +83,11 @@ describe('useShowLog', function() {
     let url = 'http://127.0.0.1:1/a.png'
     let eqPics = { urlPicEqReport: url, urlPicEqIntensity: url, urlPicEqPga: url, urlPicEqPgv: url }
     let kpDownload = {
-        downloadEqs: (...opt) => downloadEqs('2025-08-01', '2025-08-31', ...opt),
         downloadFile: (...opt) => downloadFile(url, `${fdPic}/a.png`, ...opt),
         downloadPics: (...opt) => downloadPics(fdPic, eqPics, ...opt),
     }
 
-    it('test useShowLog: 各下載函數於useShowLog為false時不輸出, 未給與其他值照常輸出, 回傳值或錯誤皆相同', async function() {
+    it('test useShowLog: 各圖檔下載函數於useShowLog為false時不輸出, 未給與其他值照常輸出, 回傳值或錯誤皆相同', async function() {
         fs.mkdirSync(fdPic, { recursive: true })
         fastRetry()
         let kpFail = {
@@ -99,28 +99,45 @@ describe('useShowLog', function() {
         for (let [nameFail, res] of Object.entries(kpFail)) {
             fakeFetch(res)
             for (let [name, f] of Object.entries(kpDownload)) {
-                let numTry = name === 'downloadEqs' ? 1 : 3
                 let outs = []
                 for (let opt of [[], [undefined], [null], [{}], [{ useShowLog: true }], [{ useShowLog: 'false' }], [{ useShowLog: false }]]) {
                     let r = await capture(() => f(...opt))
                     outs.push([r.value, _.get(r, 'err.message')])
                     let isOff = _.get(opt, '[0].useShowLog') === false
-                    assert.deepEqual([nameFail, name, opt, r.logs.length], [nameFail, name, opt, isOff ? 0 : numTry])
+                    assert.deepEqual([nameFail, name, opt, r.logs.length], [nameFail, name, opt, isOff ? 0 : 3])
                 }
                 assert.deepEqual(_.uniqWith(outs, _.isEqual).length, 1, '結果不因useShowLog而異')
             }
         }
     })
 
-    it('test useShowLog: 預設函數之氣象署查詢失敗時, 為false者整輪不輸出至console, 為true者輸出固定訊息', async function() {
-        let cwa = useCwa(srvBad)
-        cwa.status = 503
-        for (let [useShowLog, want] of [[false, []], [true, ['can not download eqs, status[503]']]]) {
-            let fds = initFolders(`${fdRoot}/eqs-${useShowLog}`)
-            let r = await capture(() => run(fds, { useShowLog }))
-            assert.deepEqual(r.value.res, resOf({ msgCancel: 'no data' }))
-            assert.deepEqual(r.logs.map((v) => v[0]).filter((v) => String(v).startsWith('can not')), want)
-            assert.deepEqual(useShowLog || r.logs.length === 0, true)
+    it('test useShowLog: 預設函數之氣象署查詢失敗時取消本輪並發1則error事件, 各資料夾不變; 為false者整輪不輸出至console, 為true者只由排程器輸出該錯誤', async function() {
+        let kpFail = {
+            http: [() => new Response('body-7788', { status: 503 }), 'failed to download data: unexpected http status', { code: 'E_HTTP', httpStatus: 503 }],
+            json: [() => new Response('<html>body-7788</html>'), 'failed to download data: response is not valid json', { code: 'E_RESPONSE', httpStatus: 200 }],
+            connection: [() => {
+                throw new TypeError('fetch failed body-7788')
+            }, 'failed to download data: connection failed', { code: 'E_NETWORK' }],
+        }
+        for (let [nameFail, [res, msg, props]] of Object.entries(kpFail)) {
+            for (let useShowLog of [false, true]) {
+                let base = `${fdRoot}/eqs-${nameFail}-${useShowLog}`
+                let fds = initFolders(base)
+                seedCurrent(fds, { id: '114115', ml: '5.1' })
+                fs.writeFileSync(`${fds.fdDwAttime}/114115.json`, '{}', 'utf8')
+                let before = readHash(base)
+                fakeFetch(res)
+                let r = await capture(() => run(fds, { useShowLog }))
+                restoreAll()
+                assert.deepEqual([nameFail, r.value.res], [nameFail, resOf({ msgCancel: 'error at proc-callfun-download' })])
+                assert.deepEqual(r.value.evsAll.filter((v) => v.type !== 'info'), [{ type: 'error', event: 'proc-callfun-download', msg, ...props }])
+                assert.deepEqual(readHash(base), before)
+                //errs, 輸出至console之錯誤物件, 恰為排程器所輸出者
+                let errs = _.flatten(r.logs).filter((v) => v instanceof Error).map((err) => ({ msg: err.message, ...err }))
+                assert.deepEqual(errs, useShowLog ? [{ msg, ...props }] : [])
+                assert.deepEqual(r.logs.length === 0, !useShowLog)
+                assert.deepEqual(util.inspect([r.logs, r.value.evsAll], { depth: 9 }).includes('body-7788'), false)
+            }
         }
     })
 
@@ -166,8 +183,8 @@ describe('useShowLog', function() {
         for (let [k, res] of Object.entries(kpRes)) {
             fakeFetch(res)
             num = 0
-            let r1 = await capture(kpDownload.downloadEqs)
-            assert.deepEqual([k, num, r1.value, r1.logs], [k, k === 'noBody' ? 0 : 1, null, [['can not download eqs, status[404]']]])
+            let r1 = await capture(() => downloadEqs('2025-08-01', '2025-08-31'))
+            assert.deepEqual([k, num, r1.err.message, r1.logs], [k, k === 'noBody' ? 0 : 1, 'failed to download data: unexpected http status', []])
             num = 0
             let r2 = await capture(kpDownload.downloadFile)
             assert.deepEqual([k, num, r2.err.message, r2.logs.length], [k, k === 'noBody' ? 0 : 3, 'can not download file, status[404]: ', 3])
@@ -188,7 +205,7 @@ describe('useShowLog', function() {
             let r = await run(fds)
             restoreAll()
             assert.deepEqual([data, r.res], [data, resOf({ msgCancel: 'error at proc-callfun-download' })])
-            assert.deepEqual(r.evs[0], { type: 'error', event: 'proc-callfun-download', msg: 'invalid downloaded data: must be an array' })
+            assert.deepEqual(r.evs[0], { type: 'error', event: 'proc-callfun-download', code: 'E_RESPONSE', msg: 'invalid downloaded data: must be an array' })
             assert.deepEqual(readHash(`${fdRoot}/data`), before)
         }
     })

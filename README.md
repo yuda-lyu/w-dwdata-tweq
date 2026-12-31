@@ -165,14 +165,15 @@ console.log(fs.readFileSync('./_result/114116/eq.txt', 'utf8'))
 
 任務紀錄於每項處理後即寫入檔案,每項約需 7～14 毫秒;首次執行或一次變更數千項時,須計入此時間.
 `useShowLog: false` 時不輸出任何內容至 console,失敗與取消由 `change`、`end` 事件取得.
+氣象署查詢失敗(逾時、連線失敗、HTTP 狀態碼非 2xx、回應不是 JSON)取消本輪,各資料夾不變;`error` 事件帶 `code`,取得 HTTP 狀態碼者另帶 `httpStatus`.
 
 ### 主鍵值
-使用預設之 `funDownload`、`funAdd`、`funModify` 時,各筆 `opt.keyId` 之值(下稱 `<id>`)用作檔名與資料夾名:
+各筆 `opt.keyId` 之值(下稱 `<id>`)用作檔名與資料夾名,自給處理函數者亦同:
 
 - `<id>` 與 `<id>.json` 皆須能作為 Windows 之檔名,各作業系統一致:不得含 `/`、`\`、`:`、`<`、`>`、`"`、`|`、`?`、`*` 與控制字元,不得為保留裝置名(如 `CON`、`NUL.txt`),不得以點或空白結尾,`<id>.json` 至多 255 個字元.
-- 同一輪之清單內,與較先處理之項僅大小寫不同者視同不能作檔名,較先者照常.預設之下載函數由清單之末筆往前處理.
-- 不符上列二點之項,不寫任何檔、不下載圖檔而列為失敗(`invalid primary key value: must be a single file or folder name`),其他項照常.自給之 `funAdd`、`funModify`、`funRemove` 仍會收到各該項.
-- 舊版以保留裝置名,或以點、空白結尾之主鍵值所留之結果:以 `timeToleranceRemove: 0` 執行一輪,不在本次清單內者由預設之 `funRemove` 清除.
+- 同一輪之清單內,與較先處理之項僅大小寫不同者視同不能作檔名,較先者照常.預設之下載函數由清單之末筆往前處理.以逐字元轉小寫後相同者判定,少數檔案系統分得開之名稱(如 `ß` 與 `ẞ`)亦視為相同.
+- 不符上列二點之新增項與變更項每輪列為失敗(`invalid primary key value: must be a single file or folder name`),不寫任何檔、不下載圖檔,亦不呼叫自給之 `funAdd`、`funModify`,其他項照常.內容與 `fdDwCurrent` 所存相同者為沒有差異,不列為失敗.刪除項不受此限,照常呼叫 `funRemove`.
+- 舊版以保留裝置名,或以點、空白結尾之主鍵值所留之結果:不在本次清單內者由預設之 `funRemove` 清除;`timeToleranceRemove` 大於 0 時亦於當輪移除任務紀錄,另發一筆 `warn` 事件.
 
 地震時間 `time` 含冒號,不能直接作為主鍵.預設之下載函數另給不含冒號之 `timeTag`(如 `20250821163747`),可寫 `keyId: 'timeTag'`;自給 `funDownload` 者,先轉為可作檔名之字串:
 
@@ -206,7 +207,7 @@ await new Promise((resolve) => ev.on('end', resolve))
 ```
 
 ### `fdDwCurrent` 內之其他檔案
-只讀取第 1 層之 `<id>.json`;其他檔案與子資料夾略過.內容損毀或主鍵值與檔名不符之 `.json` 檔視為沒有該項(本輪下載有該項時以新增重新處理),並由 `srLog.warn` 記一筆(`read-data-from-current`).兩者於下一次有差異而全部成功之輪自動清除.檔案讀不到(被占用、沒有權限)或夾內第 1 層有連結時取消本輪.
+只讀取第 1 層之 `<id>.json`;其他檔案與子資料夾略過.內容損毀或主鍵值與檔名不符之 `.json` 檔視為沒有該項(本輪下載有該項時以新增重新處理),並由 `change` 事件(`type` 為 `warn`)與 `srLog.warn` 各記一筆(`read-data-from-current`).兩者於下一次有差異、全部成功而清單內沒有不能作檔名之主鍵值之輪自動清除.檔案讀不到(被占用、沒有權限)或夾內第 1 層有連結時取消本輪.自給 `funGetCurrent` 者不讀取此資料夾.
 
 ### 資料夾
 - 每一組設定各用一組資料夾,不得與另一組設定共用任一個,否則會互相清除數據與結果.同一組設定逐次移動起訖日者,沿用原資料夾.
@@ -227,17 +228,21 @@ await new Promise((resolve) => ev.on('end', resolve))
 | `invalid opt.fdResult: must not contain a NUL character` | 資料夾選項含 NUL |
 | `invalid opt.fdResult: must not contain a blank path segment` | 資料夾選項有一段為純空白,如 `./a/ /b` |
 | `invalid opt.funAdd: must be a function` | 函數選項不是函數 |
-| `invalid working folders: they must be paths whose real location can be read` | 某資料夾之實際位置無從判定 |
+| `invalid working folders: they must be paths whose real location can be read` | 某資料夾之實際位置無從判定,如指向已不存在位置之連結(`fdDwAttime`、`fdDwCurrent` 亦同) |
 | `invalid working folders: they must not be the same or contain one another` | 七個資料夾有相同或互相包含者 |
-| `invalid fdDwCurrent: must not be a symbolic link or junction` | `fdDwAttime` 或 `fdDwCurrent` 本身為連結 |
+| `invalid fdDwCurrent: must not be a symbolic link or junction` | `fdDwAttime` 或 `fdDwCurrent` 本身為連結,且其指向處存在 |
 | `invalid fdResult: can not be created or used as a folder` | 資料夾建不起來或不是資料夾;有系統錯誤碼者設於 `code` |
 
 ### 執行中之錯誤訊息
-由預設之處理函數產生,見 `error` 事件之 `msg`;有系統錯誤碼者另設於 `code`.檔案與資料夾之錯誤不含路徑與系統原訊息.
+見 `error` 事件之 `msg`;有代碼者另設於 `code`.`fdDwCurrent` 之讀取與〈主鍵值〉之檢查所產生者於自給處理函數時亦適用,其餘由預設之處理函數產生.查詢氣象署、檔案與資料夾之錯誤不含網址、路徑、回應內容與系統原訊息.
 
 | 訊息 | 階段與結果 |
 | --- | --- |
-| `invalid downloaded data: must be an array` | 氣象署之回應有 `data` 欄而不是陣列;取消本輪 |
+| `failed to download data: timeout` | 氣象署查詢逾時 60 秒,`code` 為 `E_TIMEOUT`;取消本輪 |
+| `failed to download data: connection failed` | 連線失敗,`code` 為系統錯誤碼或 `E_NETWORK`;取消本輪 |
+| `failed to download data: unexpected http status` | HTTP 狀態碼非 2xx,`code` 為 `E_HTTP`,`httpStatus` 為狀態碼;取消本輪 |
+| `failed to download data: response is not valid json` | 回應不是 JSON,`code` 為 `E_RESPONSE`,`httpStatus` 為狀態碼;取消本輪 |
+| `invalid downloaded data: must be an array` | 氣象署之回應有 `data` 欄而不是陣列,`code` 為 `E_RESPONSE`;取消本輪 |
 | `failed to clean fdDwAttime` | 清空資料夾失敗;取消本輪 |
 | `failed to write data file to fdDwAttime` | 寫入數據檔失敗;取消本輪 |
 | `failed to list fdDwCurrent` | 列舉前次數據失敗;取消本輪 |
@@ -264,12 +269,25 @@ await new Promise((resolve) => ev.on('end', resolve))
 
 ## Breaking changes
 
+### A failed CWA query is reported as an error, and items with unusable key values are no longer passed to your own functions
+Applies to the release after 1.0.128 (requires `w-dwdata-builder` 1.1.79 or later; its [Breaking changes](https://github.com/yuda-lyu/w-dwdata-builder#breaking-changes) apply to this package as well).
+
+- **Failed CWA query** (default `funDownload`): the round is canceled with an `error` event, and `msgCancel` is `error at proc-callfun-download`. The `msg` is fixed and the `code` tells the cause: `failed to download data: timeout` (`E_TIMEOUT`), `failed to download data: connection failed` (the system error code, or `E_NETWORK`), `failed to download data: unexpected http status` (`E_HTTP`) or `failed to download data: response is not valid json` (`E_RESPONSE`). The last two also have `httpStatus`. `fdDwAttime` keeps its content. Before: a failed query was treated like an empty response. `msgCancel` was `no data`, there was no `error` event, `fdDwAttime` was emptied, and the only sign was one line on the console (`can not download eqs ...`), which is no longer printed.
+- **`data` of the CWA response that is not an array**: the error now has the `code` `E_RESPONSE`.
+- **Earthquake numbers** of the CWA must be positive integers. For any other number (such as `0`, `1.5` or `0x10`) `id` is `''`, and with the default `keyId` one such item cancels the whole round at the comparison stage, like an unreadable time. Before: every number was accepted.
+- **Your own `funAdd` and `funModify`** are no longer called for an item whose key value cannot be a file name, or differs only in letter case from an item processed before it. The item is listed in `failed` in every round with `invalid primary key value: must be a single file or folder name`, as with the default functions. Before: the functions were called and the item was listed in `success`, but it was found as added again in every round. Your own `funRemove` is still called for every removed item.
+- **Unchanged items whose key value cannot be a file name** (left in `fdDwCurrent` by an earlier version) stay in `fdDwCurrent`. While the downloaded list has a key value of this kind, successful items are applied one by one and other files in `fdDwCurrent` are not cleared. A data file that your own `funDownload` writes for such an item is not copied to `fdDwCurrent`. Before: with the default `funDownload`, after a round in which every item succeeded, the data file of such an unchanged item was gone, and the item was found as added in the next round.
+- **Letter case** is compared character by character, so key values such as `ΑΣ` and `ασ` now count as the same. Before: they were kept apart, because the lower case of a whole word ends with `ς`.
+- **Damaged data files in `fdDwCurrent`** (`read-data-from-current`) are also reported by a `change` event of the type `warn`. Before: only `srLog.warn` got the record.
+- **`timeToleranceRemove` greater than 0**: a removed item whose key value cannot be a file name is removed in the same round and listed in `success.remove`, with one `warn` event. Before: it was listed in `failed` with `failed to update task state` in every round.
+- **Migration**: treat `error at proc-callfun-download` as a failed query and `no data` as an empty response; use key values that are valid Windows file names and do not differ only in letter case; accept `warn` records in the `change` event.
+
 ### Damaged or unrelated files in `fdDwCurrent` no longer stop every round, key values follow the Windows rules on every system, and `fdDwAttime` and `fdDwCurrent` must not be links
 Applies to the release after 1.0.127 (requires `w-dwdata-builder` 1.1.78 or later).
 
 - **Round result**: the object received by the `end` listeners has the additional field `compare`, `{ numRemove, numAdd, numModify, numSame }`. It is `null` when the round ended before the comparison was complete.
 - **Other files in `fdDwCurrent`**: files that are not named `<id>.json` and subfolders are skipped. A `.json` file whose content is damaged or whose key value does not match its name counts as missing, and one record is passed to `srLog.warn` (`read-data-from-current`). A byte order mark is accepted. Before: every file was read as a data file, and a subfolder or a file with other content canceled every round. A file that cannot be read (in use, no permission) still cancels the round, now with `failed to read fdDwCurrent` and the `code`; a folder that cannot be listed cancels it with `failed to list fdDwCurrent`. A link directly inside `fdDwCurrent` cancels the round with `invalid fdDwCurrent: must not contain a symbolic link or junction`.
-- **`fdDwAttime` or `fdDwCurrent` that is a symbolic link or a junction**: `WDwdataTweq` rejects with `invalid <key>: must not be a symbolic link or junction`, and no folder is created. Before: it was accepted, and every round was canceled.
+- **`fdDwAttime` or `fdDwCurrent` that is a symbolic link or a junction**: `WDwdataTweq` rejects with `invalid <key>: must not be a symbolic link or junction`, and no folder is created. A link whose target does not exist is rejected with `invalid working folders: they must be paths whose real location can be read`. Before: a link to an existing folder was accepted, and every round was canceled.
 - **Key values that cannot be a file name**: the rules of Windows are now used on every system, and also cover `<id>.json` longer than 255 characters. The default `funDownload` writes no data file for such an item, and the default `funAdd` and `funModify` report it as failed with `invalid primary key value: must be a single file or folder name` without downloading any picture; the other items are processed. With the default functions, `time` can therefore not be the `keyId` on any system (see 〈主鍵值〉). Before: on other systems most of these values were accepted, and a name that was too long canceled the round with a message that contained the path. The default `funRemove` still deletes result folders of such names that were left by earlier versions, as far as the system accepts the name.
 - **Key values that differ only in letter case** within one round: the item processed first is kept, and the default `funAdd` and `funModify` report the others as failed with the same message. Before: on file systems that ignore letter case they overwrote each other in every round.
 - **`data` of the CWA response that is not an array** cancels the round with `invalid downloaded data: must be an array`. Before: its characters or fields were processed as earthquakes. A response without `data`, or with an empty list, still counts as no data.
@@ -290,9 +308,9 @@ Applies to the release after 1.0.125 (requires `wsemi` 1.9.128 or later). The me
 Applies to the release after 1.0.123.
 
 - **Replacing `fdResult/<id>`** (default `funAdd` and `funModify`): each of the renames (moving the old folder away, putting the new one in place, moving the old one back) is tried up to 3 more times when it is refused because something in the folder is in use (`EPERM`, `EBUSY`, `EACCES`; for example a picture that is open in a viewer, or a virus scan), waiting about 0.3 seconds in total for each rename (the wait is synchronous). Before: the first refusal made the item fail, and a refusal while moving the old folder back left the old content in the temporary folder (`failed to restore result folder`). If a rename still fails, the result and the messages are the same as before.
-- **Console output of a failed CWA query** (default `funDownload`): one line, `can not download eqs, status[<HTTP status>]` when the response is not 2xx, otherwise `can not download eqs (<error class> <error code>)`, such as `can not download eqs (TypeError ECONNREFUSED)`; a timeout is printed as `(DOMException)`, and the code is left out when there is none. Before: the original error object was printed, with its stack, the address of the server and, when the response was not JSON, a piece of the response. The round is canceled as before.
+- **Console output of a failed CWA query** (default `funDownload`; replaced by an `error` event after 1.0.128, see above): one line, `can not download eqs, status[<HTTP status>]` when the response is not 2xx, otherwise `can not download eqs (<error class> <error code>)`, such as `can not download eqs (TypeError ECONNREFUSED)`; a timeout is printed as `(DOMException)`, and the code is left out when there is none. Before: the original error object was printed, with its stack, the address of the server and, when the response was not JSON, a piece of the response. The round is canceled as before.
 - **Console output of a failed picture download** (default `funAdd` and `funModify`): each failed try prints one line in the same form, `can not download file, status[<HTTP status>]` or `can not download file (<error class> <error code>)`, such as `can not download file (TypeError UND_ERR_SOCKET)` for a broken connection or `can not download file (Error ENOSPC)` when the file cannot be written because the disk is full. Before: the original error object was printed, with its stack, the status text of the response and the address of the server. The tries and the error of the failed item are the same as before.
-- **Migration**: if you search the console output for the original error text, search for `can not download eqs` or `can not download file` instead.
+- **Migration**: if you search the console output for the original error text, search for `can not download eqs` (up to 1.0.128) or `can not download file` instead.
 
 ### Invalid options are rejected instead of replaced by defaults, work folders are compared by their real location, and downloads time out
 Applies to the release after 1.0.122 (with `wsemi` 1.9.123 or later).

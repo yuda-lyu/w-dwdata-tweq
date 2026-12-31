@@ -9,7 +9,7 @@ import WDwdataTweq from '../src/WDwdataTweq.mjs'
 import { restoreAll, cleanRoot, mkJunction, readTree } from './lib/runTools.mjs'
 
 
-//規格(sgud/rule/rulebook.md第8節R-DOC-01): README〈建立時之拒絕訊息〉之表逐列與實際訊息逐字相同, 〈執行中之錯誤訊息〉之表與src內之固定訊息互相一致, 各範例實際執行之輸出與所載相同
+//規格(sgud/rule/rulebook.md第8節R-DOC-01): README〈建立時之拒絕訊息〉之表逐列與實際訊息逐字相同, 〈執行中之錯誤訊息〉之表與src及w-dwdata-builder內之固定訊息互相一致, 各範例實際執行之輸出與所載相同
 describe('readme', function() {
 
     //fdRoot, 本檔測試資料夾
@@ -89,11 +89,12 @@ describe('readme', function() {
         })
     })
 
-    it('test readme: 〈執行中之錯誤訊息〉之表與src內之固定訊息互相一致', function() {
+    it('test readme: 〈執行中之錯誤訊息〉之表與src及w-dwdata-builder內之固定訊息互相一致', function() {
 
-        //code, src程式碼(不含整列註解)
-        let code = fs.readdirSync('./src').map((fn) => fs.readFileSync(`./src/${fn}`, 'utf8')).join('\n')
+        //codeOf, 資料夾內各檔之程式碼(不含整列註解)
+        let codeOf = (fd) => fs.readdirSync(fd).filter((fn) => fn.endsWith('.mjs')).map((fn) => fs.readFileSync(`${fd}/${fn}`, 'utf8')).join('\n')
             .split(/\r?\n/).filter((v) => !/^\s*(\/\/|\*|\/\*)/.test(v)).join('\n')
+        let code = codeOf('./src')
 
         //raws, 以各固定訊息之起首字樣取得之字串
         let raws = _.uniq([...code.matchAll(/(['`])((?:failed to|invalid|result folder|can not) (?:(?!\1).)*)\1/g)].map((m) => m[2]))
@@ -101,11 +102,17 @@ describe('readme', function() {
         //names, 含插值者對應於表內之寫法
         /* eslint-disable no-template-curly-in-string */
         let names = {
+            'can not download file, status[${res.status}]: ${res.statusText}': 'can not download file, status[404]: Not Found',
+        }
+
+        //msgsBuilder, 由w-dwdata-builder讀取fdDwCurrent時拋出者: 其程式碼內之寫法與表內之寫法, 寫法須確實存在於所裝版本
+        let msgsBuilder = {
             'failed to list ${name}': 'failed to list fdDwCurrent',
             'failed to read ${name}': 'failed to read fdDwCurrent',
             'invalid ${name}: must not contain a symbolic link or junction': 'invalid fdDwCurrent: must not contain a symbolic link or junction',
-            'can not download file, status[${res.status}]: ${res.statusText}': 'can not download file, status[404]: Not Found',
         }
+        let codeBuilder = codeOf('./node_modules/w-dwdata-builder/src')
+        assert.deepEqual(_.keys(msgsBuilder).filter((v) => !codeBuilder.includes(`\`${v}\``)), [])
 
         //others, 不出現於error事件者: 建立時之拒絕訊息, 只輸出至console者, 及由外層改以他訊息拋出者
         let others = [
@@ -115,15 +122,13 @@ describe('readme', function() {
             'invalid working folders: they must be paths whose real location can be read',
             'invalid ${name}: can not be created or used as a folder',
             'invalid ${name}: must not be a symbolic link or junction',
-            'can not download eqs, status[${res.status}]',
-            `can not download eqs \${getDiagBriefErr(err, { format: 'text', nested: ['cause'], types: ['DOMException'] })}`,
             'can not download file${brief}',
             'failed to create folder',
             'invalid fd: must be a folder or not exist',
         ]
         /* eslint-enable no-template-curly-in-string */
 
-        let msgs = _.difference(raws, others).map((v) => names[v] || v)
+        let msgs = [..._.difference(raws, others).map((v) => names[v] || v), ..._.values(msgsBuilder)]
         assert.deepEqual(msgsOf('### 執行中之錯誤訊息').sort(), msgs.sort())
     })
 

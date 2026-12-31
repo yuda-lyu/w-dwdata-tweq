@@ -6,9 +6,9 @@ import { eq114115, eq114116, eq114116m } from './lib/genEqs.mjs'
 import { restoreAll, cleanRoot, mkJunction, mkOutside, isPath, isUnder, mockFail, initFolders, readTree, readHash, seedCurrent, funDownloadOf, run, runCapture, assertFixedErr, resOf, failedOf } from './lib/runTools.mjs'
 
 
-//規格(sgud/rule/rulebook.md第3節R-FSE-10): 預設funGetCurrent讀取fdDwCurrent
+//規格(sgud/rule/rulebook.md第3節R-FSE-10): 未給funGetCurrent時由w-dwdata-builder讀取fdDwCurrent
 //1. 只取第1層名稱以.json結尾之一般檔案, 其他檔案與子資料夾略過而不記錄; 檔首標記去除一個
-//2. 讀得到而內容不是JSON、不是一般物件、主鍵值不是非空字串或有限數字、主鍵值與檔名不符者視為沒有該項(本輪下載有該項時以新增重新處理), 每輪以srLog.warn記1筆固定訊息(不帶檔名與內容)
+//2. 讀得到而內容不是JSON、不是一般物件、主鍵值不是非空字串或有限數字、主鍵值與檔名不符者視為沒有該項(本輪下載有該項時以新增重新處理), 每輪以srLog.warn記1筆固定訊息(不帶檔名與內容), 並由change事件(type為warn)送出同一筆
 //3. 上列兩者於有差異而全部成功之輪(完全同步)自fdDwCurrent清除
 //4. 讀取本身失敗(占用、無權限)或第1層有連結者取消本輪, 訊息固定, 系統錯誤碼設於code; 不得當成沒有該項
 //5. srLog.warn之拋錯與reject不影響本輪
@@ -55,7 +55,12 @@ describe('current', function() {
             },
             ...opt,
         })
-        return { ...r, calls: calls.sort(), warns }
+        //change事件與srLog.warn之內容相同
+        let warnsEv = r.evsAll.filter((v) => v.event === 'read-data-from-current')
+        if (!Object.hasOwn(opt, 'srLog')) {
+            assert.deepEqual(warnsEv, warns.map((v) => ({ type: 'warn', ...v })))
+        }
+        return { ...r, calls: calls.sort(), warns, warnsEv }
     }
 
     //write, 於fdDwCurrent內寫入一檔
@@ -290,6 +295,7 @@ describe('current', function() {
                     await new Promise((resolve) => setTimeout(resolve, 20)) //未處理之rejection於下一輪事件迴圈才回報
                     console.log = consoleLogOri
                     assert.deepEqual(r.res, resOf({ add: [idA] }))
+                    assert.deepEqual(r.warnsEv, [{ type: 'warn', ...warnInvalid(1) }])
                     assert.deepEqual(logs, useShowLog ? [['srLog.warn failed']] : [])
                 }
                 assert.deepEqual(rejections, [])
@@ -307,6 +313,7 @@ describe('current', function() {
             write(fds, 'broken.json', '{')
             let r = await runLog(fds, [eq114115], { srLog })
             assert.deepEqual([i, r.res], [i, resOf({ add: [idA] })])
+            assert.deepEqual([i, r.warnsEv], [i, [{ type: 'warn', ...warnInvalid(1) }]])
         }
     })
 

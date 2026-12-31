@@ -3,6 +3,7 @@ import fs from 'fs'
 import _ from 'lodash-es'
 import assert from 'assert'
 import WDwdataTweq from '../src/WDwdataTweq.mjs'
+import parseData from '../src/parseData.mjs'
 import fakeWebServer from './lib/fakeWebServer.mjs'
 import genEq, { eq114115, eq114116, eq114116m } from './lib/genEqs.mjs'
 import { dayStart, dayEnd, treeOfPics, restoreAll, cleanRoot, initFolders, readHash, run, failedOf, resOf, funDownloadOf, getRow, useCwa } from './lib/runTools.mjs'
@@ -10,7 +11,8 @@ import { dayStart, dayEnd, treeOfPics, restoreAll, cleanRoot, initFolders, readH
 
 //規格(sgud/rule/rulebook.md第3節R-FSE-07、R-FSE-13):
 //預設funDownload、funAdd與funModify: 主鍵值字串化後之<主鍵值>與<主鍵值>.json皆須能作Windows之檔名, 各平台一致(非空、非'.'與'..'、不含分隔字元、NUL、冒號、< > " | ? *與控制字元、不為保留裝置名、不以點或空白結尾),
-//<主鍵值>.json至多255個字元, 同一輪清單內與較前之項僅大小寫不同者視同不符; 不符者不寫任何檔、不下載圖檔、列failed(固定訊息, 不回顯主鍵值), 本輪不取消, 正常主鍵值照舊
+//<主鍵值>.json至多255個字元, 同一輪清單內與較前之項僅大小寫不同者(逐字元轉小寫後相同)視同不符; 不符者不寫任何檔、不下載圖檔、列failed(固定訊息, 不回顯主鍵值), 本輪不取消, 正常主鍵值照舊
+//此判定由w-dwdata-builder於呼叫funAdd、funModify之前為之, 自訂之funAdd、funModify亦不收到不符之項; 不符之項不進入fdDwCurrent, 舊版所留而內容未變者維持原狀
 //預設funRemove只要求於執行平台為單一名稱(以wsemi之isFileName判定, 平台以參數注入、預設執行平台), 使舊版所留之結果資料夾仍可刪除; 組出之路徑皆須嚴格位於fdResult內
 //例外: 主鍵值不是非空字串或有限數字者於比對階段取消該輪, 不列入failed, 不呼叫任何處理函數
 //各案之fdResult置於夾具outer/mid之下, outer內另放置旁證檔案與資料夾
@@ -399,6 +401,74 @@ describe('itemId', function() {
         assert.strict.deepEqual(srv.reqs.length - numReqs, 4)
     })
 
+    it('test itemId: 逐字元轉小寫後相同之主鍵值視為僅大小寫不同(含字尾之希臘字母Σ、ß與ẞ), 較前者照常而較後者列failed', async function() {
+        let c = initCase('caseDupFold')
+        let cwa = useCwa(srv)
+        //預設funDownload由末筆往前處理
+        cwa.rows = ['\u1e9e', '\u00df', '\u03b1\u03c3', '\u0391\u03a3'].map((loc, i) => getRow(115 + i, '', loc))
+        let r = await run(c.fds, { keyId: 'location' })
+        let failed = sortById(_.flatten(['\u1e9e', '\u03b1\u03c3'].map((id) => failedOf('add', id))))
+        assert.strict.deepEqual({ ...r.res, failed: sortById(r.res.failed) }, resOf({ add: ['\u0391\u03a3', '\u00df'], failed }))
+        assert.strict.deepEqual(msgsError(r), [msgName])
+        assert.strict.deepEqual(r.attime, ['\u00df.json', '\u0391\u03a3.json'])
+        assert.strict.deepEqual(r.current, { 114116: '5.1', 114118: '5.3' })
+    })
+
+    //funsRecord, 只記錄呼叫之主鍵值之逐項處理函數
+    let funsRecord = (calls) => {
+        let fun = (mode, key) => async(v) => {
+            calls.push(`${mode}:${v[key]}`)
+        }
+        return (key) => ({ funAdd: fun('add', key), funModify: fun('modify', key), funRemove: fun('remove', key) })
+    }
+
+    it('test itemId: 自訂之funAdd、funModify不收到主鍵值不能作檔名或與較前之項僅大小寫不同之項(該項列failed), 自訂之funRemove仍收到', async function() {
+        let c = initCase('customFuns')
+        let calls = []
+        let items = [getItem('good'), getItem('a.'), getItem('GOOD'), { ...getItem('x:y'), ml: '9.9' }, { ...getItem('edit'), ml: '9.9' }]
+        let r = await run(c.fds, {
+            ...funsRecord(calls)('id'),
+            funGetCurrent: async() => [getItem('x:y'), getItem('edit'), getItem('CON'), getItem('b ')],
+            funDownload: async() => items,
+        })
+        assert.strict.deepEqual(calls.sort(), ['add:good', 'modify:edit', 'remove:CON', 'remove:b '])
+        assert.strict.deepEqual(_.mapValues(r.res.success, (v) => _.sortBy(v)), { add: ['good'], modify: ['edit'], remove: ['CON', 'b '] })
+        assert.strict.deepEqual(sortById(r.res.failed), sortById([...expectFailed('add', ['a.', 'GOOD']), ...expectFailed('modify', ['x:y'])]))
+        assert.strict.deepEqual(msgsError(r), [msgName])
+    })
+
+    it('test itemId: 舊版所留而主鍵值不能作檔名之項內容未變時, 於他項全部成功之輪仍留在fdDwCurrent, 下輪無差異', async function() {
+        let c = initCase('keepBad')
+        let cwa = useCwa(srv)
+        cwa.rows = [getRow(115, '', 'a.'), getRow(116, '', 'b')]
+        let [old] = parseData({ data: cwa.rows })
+        fs.writeFileSync(`${c.fds.fdDwCurrent}/a..json`, JSON.stringify(old), 'utf8')
+        let calls = []
+        let opt = { keyId: 'location', ...funsRecord(calls)('location') }
+
+        let r1 = await run(c.fds, opt)
+        assert.strict.deepEqual(r1.res, resOf({ add: ['b'], same: 1 }))
+        assert.strict.deepEqual(fs.readdirSync(c.fds.fdDwCurrent).sort(), ['a..json', 'b.json'])
+        assert.strict.deepEqual(JSON.parse(fs.readFileSync(`${c.fds.fdDwCurrent}/a..json`, 'utf8')), old)
+
+        let r2 = await run(c.fds, opt)
+        assert.strict.deepEqual(r2.res, resOf({ msgCancel: 'no difference', same: 2 }))
+        assert.strict.deepEqual(calls, ['add:b'])
+    })
+
+    it('test itemId: 自訂funDownload對主鍵值不能作檔名之項寫出數據檔時, 該檔不進入fdDwCurrent, 該項每輪列failed而不呼叫自訂之funAdd', async function() {
+        let c = initCase('noMoveBad')
+        let calls = []
+        let items = [getItem('a.'), getItem('b')]
+        for (let i = 0; i < 2; i++) {
+            let r = await run(c.fds, { ...funsRecord(calls)('id'), funDownload: funDownloadOf(c.fds, ...items) })
+            assert.strict.deepEqual(r.attime, ['a..json', 'b.json'])
+            assert.strict.deepEqual(r.res, resOf({ add: i === 0 ? ['b'] : [], failed: failedOf('add', 'a.'), same: i }))
+            assert.strict.deepEqual(fs.readdirSync(c.fds.fdDwCurrent), ['b.json'])
+        }
+        assert.strict.deepEqual(calls, ['add:b'])
+    })
+
     it('test itemId: 前次之項改為另一種大小寫時, 舊項刪除、新項新增, 下輪無差異', async function() {
         let c = initCase('caseRename')
         let cwa = useCwa(srv)
@@ -441,10 +511,10 @@ describe('itemId', function() {
         return ids.map((id) => ({ id, fdItem: tryItem(() => chkPath.getFdItem('./x/fdResult', id, platform)) }))
     }
 
-    //judgeNew, 判定各主鍵值能否寫入數據檔(isItemName)與新增、變更(getFdItemNew)
+    //judgeNew, 判定各主鍵值能否寫入數據檔(isItemName)
     let judgeNew = async(ids) => {
         let { default: chkPath } = await import('../src/chkPath.mjs')
-        return ids.map((id) => ({ id, ok: chkPath.isItemName('./r', id), fdItem: tryItem(() => chkPath.getFdItemNew('./x/fdResult', id)) }))
+        return ids.map((id) => ({ id, ok: chkPath.isItemName('./r', id) }))
     }
 
     //expectJudge, 合格者getFdItem回傳fdResult/<主鍵值>, 不合格者為固定訊息
@@ -472,28 +542,20 @@ describe('itemId', function() {
         }
     })
 
-    it('test itemId: 寫入數據檔、新增與變更時, 不能作Windows檔名、保留裝置名、以點或空白結尾與過長者不合格, 不依執行平台', async function() {
+    it('test itemId: 寫入數據檔時, 不能作Windows檔名、保留裝置名、以點或空白結尾與過長者不合格, 不依執行平台', async function() {
         let idsNo = [...idsNever, ...idsWin, ...idsOdd, long(251), long(300)]
         let idsYes = [...idsLegit, 114115, long(250), 'x'.repeat(249) + '字']
         let platformOri = Object.getOwnPropertyDescriptor(process, 'platform')
         try {
             for (let platform of ['win32', 'linux', 'darwin']) {
                 Object.defineProperty(process, 'platform', { ...platformOri, value: platform })
-                assert.strict.deepEqual(await judgeNew(idsNo), idsNo.map((id) => ({ id, ok: false, fdItem: msgName })))
-                assert.strict.deepEqual(await judgeNew(idsYes), idsYes.map((id) => ({ id, ok: true, fdItem: `./x/fdResult/${id}` })))
+                assert.strict.deepEqual(await judgeNew(idsNo), idsNo.map((id) => ({ id, ok: false })))
+                assert.strict.deepEqual(await judgeNew(idsYes), idsYes.map((id) => ({ id, ok: true })))
             }
         }
         finally {
             Object.defineProperty(process, 'platform', platformOri)
         }
-    })
-
-    it('test itemId: genIsCaseDup依序判定, 與較前之另一名稱僅大小寫不同者為true, 完全相同或不同者為false, 各判定函數互不影響', async function() {
-        let { default: chkPath } = await import('../src/chkPath.mjs')
-        let f = chkPath.genIsCaseDup()
-        let cases = [['abc', false], ['ABC', true], ['abc', false], ['Abc', true], ['abd', false], ['É', false], ['é', true], ['constructor', false], ['__proto__', false], ['__PROTO__', true]]
-        assert.strict.deepEqual(cases.map(([name]) => [name, f(name)]), cases)
-        assert.strict.deepEqual(chkPath.genIsCaseDup()('ABC'), false)
     })
 
     it('test itemId: 刪除時, 空字串、.、..、含/、反斜線與NUL者各平台皆不合格', async function() {

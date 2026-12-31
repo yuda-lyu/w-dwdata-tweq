@@ -3,12 +3,13 @@ import map from 'lodash-es/map.js'
 import trim from 'lodash-es/trim.js'
 import isarr from 'wsemi/src/isarr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
-import isnum from 'wsemi/src/isnum.mjs'
+import iseint from 'wsemi/src/iseint.mjs'
 import cint from 'wsemi/src/cint.mjs'
+import genErr from 'wsemi/src/genErr.mjs'
 import time2day from 'wsemi/src/time2day.mjs'
 
 
-//parseData, 將氣象署之原始數據物件o轉為地震數據陣列; 下載失敗(null)、沒有data欄(含null)與空陣列回傳空陣列, data給了而不是陣列者拋固定訊息之錯誤
+//parseData, 將氣象署之原始數據物件o轉為地震數據陣列; o為null、沒有data欄(含null)與空陣列回傳空陣列, data給了而不是陣列者拋固定訊息之錯誤(code為E_RESPONSE)
 let parseData = (o) => {
     //heads:
     //   "eArea": "小區域有感地震",
@@ -39,7 +40,7 @@ let parseData = (o) => {
 
     //check, 不是陣列者(字串、物件等)不得當成地震數據轉換
     if (!isarr(data)) {
-        throw new Error('invalid downloaded data: must be an array')
+        throw genErr('E_RESPONSE', 'invalid downloaded data: must be an array')
     }
 
     let rs = map(data, (v) => {
@@ -80,9 +81,9 @@ let parseData = (o) => {
 
         let timeYM = day.slice(0, 7).replace('-', '')
 
-        //地震id
+        //地震id, 地震編號須為正整數(不收小數、Infinity、'0x10'等), 地震時間須可判讀
         let id = ''
-        if (isnum(number) && isnum(timeY)) {
+        if (iseint(number, { min: 1 }) && timeY) {
             id = `${cint(timeY) - 1911}${number}`
         }
 

@@ -11,7 +11,7 @@ import { restoreAll, cleanRoot, initFolders as initFoldersAt, run, resOf, getRow
 
 //規格(sgud/rule/rulebook.md第4節):
 //1. 氣象署端之地震時間'YYYY-MM-DD HH:mm:ss'為臺灣時間(UTC+8): time為'YYYY-MM-DDTHH:mm:ss+08:00', timeTag、id與各網址之年月由同一字串取得, 不受執行環境之時區影響
-//2. 非此格式或日期時間不存在者, time、timeTag為空字串, 年月部分為空, id為空字串
+//2. 非此格式或日期時間不存在者, time、timeTag為空字串, 年月部分為空, id為空字串; 地震編號不是正整數者id為空字串, 其他欄位照常
 //3. 任一項時間無法判讀(主鍵值id為空)時, 本輪於比對階段取消(w-data-scheduler之行為), 不呼叫處理函數、不刪除既有項目
 describe('parseData', function() {
 
@@ -134,6 +134,39 @@ describe('parseData', function() {
         assert.strict.deepEqual(_.map(r, pick), [expOf('tag300', '300', '0050-03-04 01:02:03', '0050-03-04T01:02:03+08:00', '00500304010203', '-1861300', '0050', '005003')])
     })
 
+    //規格2: 地震編號前後空白去除後須為正整數
+    it('test parseData: 地震編號不是正整數者id為空字串, 編號與時間欄位照原值', function() {
+        for (let number of ['', 'abc', '0', '-3', '1.5', '.5', 'Infinity', '-Infinity', 'NaN', '0x10', '0b11', '1e400', '1 2', null, undefined, {}, ['1', '2']]) {
+            let v = row('tag400', '101', '2025-08-19 03:55:47')
+            v[1] = number
+            let [r] = parseData({ data: [v] })
+            assert.strict.deepEqual([number, r.id, r.time], [number, '', '2025-08-19T03:55:47+08:00'])
+        }
+        for (let [number, id] of [['1', '1141'], [' 101  ', '114101'], ['007', '114007'], [101, '114101']]) {
+            let v = row('tag401', '101', '2025-08-19 03:55:47')
+            v[1] = number
+            let [r] = parseData({ data: [v] })
+            assert.strict.deepEqual([number, r.id], [number, id])
+        }
+    })
+
+    //規格(R-NET-05)
+    it('test parseData: data不是陣列時拋固定訊息之錯誤, code為E_RESPONSE; 沒有data欄、為null或空陣列時為空陣列', function() {
+        for (let data of ['abc', '', { a: 1 }, 5, true]) {
+            let err = null
+            try {
+                parseData({ data })
+            }
+            catch (e) {
+                err = e
+            }
+            assert.strict.deepEqual([data, err.message, { ...err }], [data, 'invalid downloaded data: must be an array', { code: 'E_RESPONSE' }])
+        }
+        for (let o of [{}, { data: null }, { data: [] }, null, []]) {
+            assert.strict.deepEqual(parseData(o), [])
+        }
+    })
+
     it('test parseData: 與地震時間無關之欄位照原值取得, 整筆內容如下', function() {
         let r = parseData({ data: [row('tag101', '101', '2025-08-19 03:55:47')] })
         assert.strict.deepEqual(r, [{
@@ -217,14 +250,15 @@ describe('parseData', function() {
             return { funAdd: f('add'), funModify: f('modify'), funRemove: f('remove') }
         }
 
-        //kpBadRounds, 含無法判讀之地震時間之各種下載內容: 僅部分項目、全部項目(來源端改變時間格式)
+        //kpBadRounds, 含無法判讀之地震時間或編號之各種下載內容: 僅部分項目、全部項目(來源端改變時間格式)
         let kpBadRounds = {
-            '僅部分項目': () => [getRow(115), rowWithTime(116, () => '2025-02-30 10:00:00')],
-            '全部項目': () => [rowWithTime(115, (t) => t.replace(/-/g, '/')), rowWithTime(116, (t) => t.replace(/-/g, '/'))],
+            '僅部分項目之地震時間無法判讀': () => [getRow(115), rowWithTime(116, () => '2025-02-30 10:00:00')],
+            '全部項目之地震時間無法判讀': () => [rowWithTime(115, (t) => t.replace(/-/g, '/')), rowWithTime(116, (t) => t.replace(/-/g, '/'))],
+            '一個項目之地震編號不是正整數': () => [getRow(115), _.map(getRow(116), (v, k) => (k === 1 ? '1.5' : v))],
         }
 
         _.each(kpBadRounds, (getRows, name) => {
-            it(`test parseData: ${name}之地震時間無法判讀時, 本輪於比對階段取消, 不呼叫處理函數、不刪除既有項目, 恢復後視為無變更`, async function() {
+            it(`test parseData: ${name}時, 本輪於比對階段取消, 不呼叫處理函數、不刪除既有項目, 恢復後視為無變更`, async function() {
                 let cwa = useCwaAt(srv)
                 let fds = initFoldersAt(`${fdRoot}/badRound`)
                 let calls = []

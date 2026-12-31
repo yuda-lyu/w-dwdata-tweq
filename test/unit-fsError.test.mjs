@@ -796,8 +796,11 @@ describe('fsError', function() {
             //下載回應非2xx
             cwa.status = 500
             let r1 = await runDef(fds)
-            assert.strict.deepEqual(r1.res, resOf({ msgCancel: 'no data' }))
-            assert.strict.deepEqual(r1.evs, evsCancel('no data'))
+            let evs1 = evsCancelDownload('failed to download data: unexpected http status', 'E_HTTP')
+            evs1[0].httpStatus = 500
+            assert.strict.deepEqual(r1.res, resOf({ msgCancel: 'error at proc-callfun-download' }))
+            assert.strict.deepEqual(r1.evs, evs1)
+            assert.strict.deepEqual(r1.attime, fns(...currentOld), '下載失敗之輪不清空fdDwAttime')
             assert.strict.deepEqual(Object.keys(r1.current), currentOld)
             assert.strict.deepEqual(r1.result, treeOfMarks(...currentOld))
 
@@ -806,6 +809,7 @@ describe('fsError', function() {
             cwa.rows = []
             let r2 = await runDef(fds)
             assert.strict.deepEqual(r2.res, resOf({ msgCancel: 'no data' }))
+            assert.strict.deepEqual(r2.evs, evsCancel('no data'))
             assert.strict.deepEqual(Object.keys(r2.current), currentOld)
             assert.strict.deepEqual(r2.result, treeOfMarks(...currentOld))
 
