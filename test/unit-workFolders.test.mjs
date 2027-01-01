@@ -112,6 +112,9 @@ describe('workFolders', function() {
             rs[k] = await build(fds)
         }
         let rr = _.mapValues(forms, () => ({ rejected: true, msg: msgOverlap }))
+        if (process.platform === 'win32') { //名稱...於Windows不能建立, 先以名稱拒絕(R-OPT-02)
+            rr.childDots.msg = 'invalid opt.fdDwAttime: must not contain a name that is reserved on Windows or ends with a dot or space'
+        }
         assert.strict.deepEqual(rs, rr)
         assert.strict.deepEqual(fs.existsSync(base), false)
     })
@@ -303,6 +306,31 @@ describe('workFolders', function() {
                 let r = await buildRejected(base, { ...fds, [k]: v })
                 assert.strict.deepEqual([v, r.rejected, r.msg], [v, true, msgLink(k)])
                 assert.strict.deepEqual(r.after, r.before)
+            }
+        }
+    })
+
+    //「連結/../x」所到之處因系統而異: Windows以字面消去.., 其他平台由連結之目標往上; 判定須與系統實際所到者一致
+    it('test workFolders: fdDwAttime或fdDwCurrent為「連結/../x」時依系統實際所到之處判定, 不以字面所見之另一項目誤拒或漏拒', async function() {
+        let isWin = process.platform === 'win32'
+        for (let k of keysNoLink) {
+            let tryOne = async(name) => {
+                let base = `${fdRoot}/linkUp/${k}-${name}`
+                fs.mkdirSync(`${base}/real/deep`, { recursive: true })
+                mkJunction(`${base}/real/deep`, `${base}/alias`) //alias/..於其他平台為real, 於Windows為base
+                mkJunction(`${base}/real/deep`, `${base}/x1`) //只有字面所見者為連結
+                mkJunction(`${base}/real/deep`, `${base}/real/x2`) //只有實際所到者為連結
+                let r = await build({ ...getFds(base), [k]: `${base}/alias/../${name}` })
+                return [r.msg, readTree(base).includes('real/x1/')]
+            }
+            //非Windows: 所裝w-dwdata-builder以字面消去..判定連結者, x1仍由其拒絕; 本庫之判定由是否已建立real/x1分辨
+            let [msg1, made1] = await tryOne('x1')
+            let [msg2, made2] = await tryOne('x2')
+            if (isWin) {
+                assert.strict.deepEqual([k, msg1, made1, msg2, made2], [k, msgLink(k), false, '', false])
+            }
+            else {
+                assert.strict.deepEqual([k, made1, msg2, made2], [k, true, msgLink(k), false])
             }
         }
     })

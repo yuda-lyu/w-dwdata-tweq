@@ -3,7 +3,7 @@ import pmRetry from 'wsemi/src/pmRetry.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import fsWriteBufferAtomic from 'wsemi/src/fsWriteBufferAtomic.mjs'
 import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
-import cancelBody from './cancelBody.mjs'
+import pm2resolve from 'wsemi/src/pm2resolve.mjs'
 
 
 //MAX_ATTEMPTS, 最多嘗試次數(含首次)
@@ -38,10 +38,10 @@ let attempt = async (url, fp, useShowLog) => {
         //fetch, 逾時訊號亦涵蓋回應本文之讀取
         let res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) })
 
-        //check, fetch於非2xx時不拋錯, 須自行檢查
+        //check, fetch於非2xx時不拋錯, 須自行檢查; 不讀取之本文須取消使連線釋放, 不等待取消完成, 取消失敗不影響重試與錯誤之回報
         if (!res.ok) {
             status = res.status
-            await cancelBody(res)
+            pm2resolve(() => res.body?.cancel())()
             throw new Error(`can not download file, status[${res.status}]: ${res.statusText}`)
         }
 

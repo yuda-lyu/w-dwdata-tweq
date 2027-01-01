@@ -12,7 +12,7 @@ import { addUndo, restoreAll, cleanRoot, initFolders, readHash, seedCurrent, run
 
 //規格(sgud/rule/rulebook.md第6節R-NET-03、R-NET-04、R-NET-05):
 //1. 預設下載流程之console輸出一律依useShowLog: 圖檔下載之函數, 原始布林false不輸出, 其餘視同預設true; 氣象署查詢之函數自己不輸出, 失敗由錯誤事件回報; 任何情形不輸出整份回應或整筆原始紀錄
-//2. 非2xx之回應於放棄前取消其本文, 沒有本文或取消失敗者忽略, 不改變結果與訊息
+//2. 非2xx之回應於放棄前取消其本文而不等待取消完成, 沒有本文或取消失敗者忽略, 不改變結果與訊息
 //3. 氣象署之回應有data欄而不是陣列者以固定訊息(code為E_RESPONSE)取消本輪, 各資料夾不變; 沒有該欄、null與空陣列為無數據
 //不連外部網站: fetch以替身回覆, 圖檔請求轉至本機假伺服器
 describe('useShowLog', function() {
@@ -169,10 +169,10 @@ describe('useShowLog', function() {
         })
         let num = 0
         let kpRes = {
-            //取消於下一輪事件迴圈才完成, 計次於完成後, 供驗證等待其完成後才返回或再次嘗試
+            //計次於呼叫取消之當下: 取消須於返回或再次嘗試之前發出, 但不等待其完成
             normal: () => genRes(404, async() => {
-                await new Promise((resolve) => setImmediate(resolve))
                 num++
+                await new Promise((resolve) => setImmediate(resolve))
             }),
             cancelFail: () => genRes(404, () => {
                 num++

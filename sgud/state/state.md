@@ -4,26 +4,27 @@
 
 ## 1. wsemi 列舉函數之第 2 參數遷移(R-WS-01、R-WS-02)
 
-- 2026-11-26 完成。現行依賴(`package.json`):`wsemi` ^1.9.132、`w-dwdata-builder` ^1.1.79、`sharp`、`w-package-tools`(devDependencies)。
+- 2026-11-26 完成。現行依賴(`package.json`):`wsemi` ^1.9.135、`w-dwdata-builder` ^1.1.80、`sharp`、`w-package-tools`(devDependencies)。
 - 站點全集:`src`、README 與根目錄範例皆無列舉呼叫;前次數據由 `w-dwdata-builder` 列舉,只列第 1 層(晚於 1.0.128)。
 - 測試:`test/unit-levelLimit.test.mjs` 為層數語意案(黑箱),釘住所依賴之行為。
 - 前次數據之讀取(R-FSE-10)略過子資料夾與名稱不以 `.json` 結尾者,第 1 層含此類項目時照常執行。
 
 ## 2. 逐項處理失敗之行為(R-IF-01、R-IF-02)
 
-- 行為由 `w-dwdata-builder`(現行 ^1.1.79)與其依賴 `w-data-scheduler` 提供(Gitea #216)。
+- 行為由 `w-dwdata-builder`(現行 ^1.1.80)與其依賴 `w-data-scheduler` 提供(Gitea #216)。
 - 現行行為(由依賴提供):`funAdd`、`funModify`、`funRemove` 單項失敗不中止本輪,另發 1 筆 `warn` 事件 `fail-items-stage-main`;`fdDwCurrent` 只收處理成功之項,失敗與未處理者維持前次內容而下輪重試;`end` 事件帶本輪結果 `{ success, failed, msgCancel, compare }`(`compare` 為比對所得之筆數,未完成比對者為 `null`)。本庫不提供 `funBeforeEnd` 設定。以預設 `funDownload`、`funGetCurrent` 多輪實跑確認(下輪重試、修好後入庫、下載失敗時 `fdDwAttime` 與 `fdDwCurrent` 皆不變)。
 - 測試:`test/unit-srLog.test.mjs` 14 案;全套案數見第 3 節。
 
-## 3. 預設處理函數之檔案操作、選項讀取與下載(R-FSE-01～13、R-OPT-01～04、R-NET-01～05、R-DOC-01～02)
+## 3. 預設處理函數之檔案操作、選項讀取與下載(R-FSE-01～13、R-OPT-01～05、R-NET-01～05、R-DOC-01～02)
 
 - 標題所列各條已完成。結果資料夾位置由 `src/getResultKind.mjs` 判四態;預設處理函數與 `downloadPics`、`cropPic` 之檔案操作皆檢查回傳並給固定訊息;寫檔皆為原子寫入;預設 `funAdd`、`funModify` 先於 `fdResultTemp` 產出、成功後替換(`src/renewFolder.mjs`)。行為改變載於 README〈Breaking changes〉。
 - 主鍵值(晚於 1.0.127):`<主鍵值>` 與 `<主鍵值>.json` 皆須能作 Windows 檔名,各平台一致;同一輪清單內與較前者僅大小寫不同者同列。不符之新增與變更項由 `w-dwdata-builder` 判失敗而不呼叫 `funAdd`、`funModify`(自給者亦同,晚於 1.0.128);判定函數 `isIdName`、`genIsCaseDup` 用建構器者。刪除項照常呼叫 `funRemove`,預設者只要求為單一名稱,舊版所留之結果可刪除。
 - 前次數據:未給 `funGetCurrent` 時由 `w-dwdata-builder` 讀取(晚於 1.0.128),他檔略過、無效者視為沒有並各記 1 筆 `srLog.warn` 與 `warn` 事件、讀不到或第 1 層有連結即取消本輪;`fdDwAttime`、`fdDwCurrent` 本身為連結者建構即拒絕。
-- 選項:`opt` 經 wsemi `getOptReader` 讀取,`timeToleranceRemove`、`keyId`、七個資料夾與五個處理函數給了而無效即 reject;工作資料夾以 `fsIsPathOverlap` 依實際位置判重疊,建立失敗即 reject(皆在建構期)。
-- 下載:氣象署查詢與每張圖檔之 `fetch` 皆有 60 秒時限;圖檔最多 3 次、原子寫入;非 2xx 者取消本文。氣象署查詢失敗(連線、逾時、非 2xx、內容不是 JSON、`data` 不是陣列)一律以固定訊息與 `code` 取消本輪,`fdDwAttime` 不清空,不輸出 console(R-NET-01～03,晚於 1.0.128);沒有數據(空陣列)仍為 `no data`。圖檔失敗之 console 輸出為一列固定訊息,`useShowLog: false` 時不輸出(晚於 1.0.127)。
-- 依賴(已安裝):`wsemi` 1.9.132、`w-dwdata-builder` 1.1.79、`w-data-scheduler` 1.0.109。
-- 測試:`npm test` 共 17 檔 294 案,Windows 293 通過、1 略過(檔案符號連結案,本機無建立權限);僅 Windows 執行之案為掛載點型 junction、磁碟機相對路徑,及預設 `funRemove` 對含冒號、禁用字元之主鍵值。本節相關為 `unit-fsError`、`unit-renew`、`unit-itemId`、`unit-current`、`unit-cropPic`、`unit-useShowLog`、`unit-readme`、`unit-workFolders`、`unit-options`、`unit-downloadFile`、`unit-downloadEqs`,共用工具 `test/lib/runTools.mjs`(接線案另以子行程執行 `test/lib/wiringChild.mjs`)。
+- 選項:`opt` 經 wsemi `getOptReader` 讀取,`timeToleranceRemove`、`keyId`、七個資料夾與五個處理函數給了而無效即 reject;工作資料夾以 `fsIsPathOverlap` 依實際位置判重疊,建立失敗即 reject(皆在建構期)。晚於 1.0.129:於 Windows 不能建立之名稱於入口拒絕;相對路徑於呼叫當下定案為絕對路徑(`rdFd`、`src/toAbsPath.mjs`);本身是否為連結依作業系統實際所到之處判定(`src/chkFolderLink.mjs`)。兩檔與 `w-dwdata-builder` 內容相同,共用函數之提案見回饋 #35。
+- Windows 以外,`fdDwAttime`、`fdDwCurrent` 為「連結/../x」者:`w-dwdata-builder` 1.1.80 起與本庫相同,依系統實際所到之處判定。
+- 下載:氣象署查詢與每張圖檔之 `fetch` 皆有 60 秒時限;圖檔最多 3 次、原子寫入;非 2xx 者取消本文而不等待(晚於 1.0.129)。氣象署查詢失敗(連線、逾時、非 2xx、內容不是 JSON、`data` 不是陣列)一律以固定訊息與 `code` 取消本輪,`fdDwAttime` 不清空,不輸出 console(R-NET-01～03,晚於 1.0.128);已收到狀態碼者(含讀取本文失敗,晚於 1.0.129)另帶 `httpStatus`;沒有數據(空陣列)仍為 `no data`。圖檔失敗之 console 輸出為一列固定訊息,`useShowLog: false` 時不輸出(晚於 1.0.127)。
+- 依賴(已安裝):`wsemi` 1.9.135、`w-dwdata-builder` 1.1.80、`w-data-scheduler` 1.0.110。
+- 測試:`npm test` 共 19 檔 378 案,Windows 377 通過、1 略過(檔案符號連結案,本機無建立權限);僅 Windows 執行之案為不能建立之資料夾名稱、掛載點型 junction、磁碟機相對路徑,及預設 `funRemove` 對含冒號、禁用字元之主鍵值。本節相關為 `unit-fsError`、`unit-renew`、`unit-itemId`、`unit-current`、`unit-cropPic`、`unit-useShowLog`、`unit-readme`、`unit-workFolders`、`unit-paths`、`unit-cwd`、`unit-options`、`unit-downloadFile`、`unit-downloadEqs`,共用工具 `test/lib/runTools.mjs`(接線案與改變工作目錄之案另以子行程執行 `test/lib/wiringChild.mjs`、`test/lib/cwdChild.mjs`)。
 - 測試期望依上列已安裝之依賴版本寫定;以較舊之 `wsemi`、`w-data-scheduler` 或 `w-dwdata-builder` 執行時會有紅案(錯誤代碼、`httpStatus`、`compare` 欄、主鍵值之判定)。
 - 依賴行為(`wsemi` 1.9.86、`w-data-scheduler` 1.0.80,實測):指向磁碟區 GUID 路徑之 junction(如掛載磁碟區之資料夾)視為連結:作為 `fdDwAttime`、`fdDwCurrent` 時建構即拒絕(R-FSE-12),作為 `fdTagRemove`(使用刪除防抖)時 `funRemove` 照常執行而刪除 tag 不解除、每輪記 `error`;其內之實體子資料夾照常。以模擬之 junction 實測,未以實際掛載之磁碟區測。
 - 已知界線:資料夾重疊與可用性只在建構期判一次,建構後才改成連結或被占位者由其後階段失敗;建構期建夾失敗時,先前已建立之資料夾不回收;暫存資料夾於程序被中止或清除失敗時遺留,不影響後續(名稱唯一),不自動清除;掛載點型 junction 之判定範圍依 `wsemi` `fsIsFolder` 之說明;目標已不存在之掛載點型 junction 其 `lstat` 回 `ENOENT`,判為不存在;預設 `funRemove` 於判定之後、刪除之前該位置才讀不到者,wsemi `fsDeleteFolder`(1.9.128 起)回失敗並帶系統錯誤碼,該項列 `failed`、下輪重試。
@@ -39,7 +40,7 @@
 
 ## 5. 測試守門(R-TEST-01、R-TEST-02)
 
-- 已完成。`test/lib/netGuard.mjs` 使測試不能對外連線、不能寫入套件根目錄之 `_*`;17 個測試檔與 `test/lib/` 內會載入 `src` 之 4 檔第一行匯入,`test/unit-netGuard.test.mjs`(13 案)驗攔截有效並掃描漏匯入。測試之暫存一律在 `test/_tmp/<案名>/`。
+- 已完成。`test/lib/netGuard.mjs` 使測試不能對外連線、不能寫入套件根目錄之 `_*`;19 個測試檔與 `test/lib/` 內會載入 `src` 之 5 檔第一行匯入,`test/unit-netGuard.test.mjs`(13 案)驗攔截有效並掃描漏匯入。測試之暫存一律在 `test/_tmp/<案名>/`。
 - 已知界線:寫檔只攔套件根目錄之 `_*`,根目錄之其他名稱不攔;守門涵蓋 `fetch`、TCP 連線與 `fs` 之寫入類函數;原生模組自行寫檔或另起外部程式者不在內(本庫 `src` 與其依賴目前無此途徑)。
 
 ## 6. tq1098b(2026-12-23)
@@ -58,3 +59,9 @@
 - 本輪(晚於 1.0.128):前次數據之讀取與主鍵值判定換用 `w-dwdata-builder` 1.1.79 所提供者,刪除本庫自寫之同義函數;下載失敗改為取消本輪並帶固定訊息;四件外審發現處理完畢(第 3、4 節)。
 - 保留於本庫者:本身為連結之檢查與六個工作資料夾之建立(皆先於建構器執行,交由建構器時訊息或已建立之資料夾不同)、`getResultKind`(與 `fsGetEntryKind` 之判定不同,R-FSE-09)、`renewFolder` 之三步改名(R-FSE-06)。
 - 主鍵值合格之輸入以新舊多輪對拍確認結果不變(刻意改變者除外)。
+
+## 9. dw2080(2027-01-01)
+
+- 本輪(晚於 1.0.129):連結檢查依作業系統實際所到之處(R-FSE-12)、相對路徑於呼叫當下定案(R-OPT-05)、不能建立之資料夾名稱於入口拒絕(R-OPT-02)。
+- 非 2xx 之回應取消其本文而不等待,`src/cancelBody.mjs` 已併入呼叫處並刪除(R-NET-04);讀取本文失敗者帶 `httpStatus`(R-NET-01);`downloadPics` 之目的資料夾跟進連結(R-FSE-01)。
+- 有效輸入之新舊多輪對拍 0 處不同;機械變異無未處置者。

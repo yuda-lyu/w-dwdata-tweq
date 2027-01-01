@@ -650,14 +650,19 @@ describe('itemId', function() {
             await new Promise((resolve) => ev.on('end', resolve))
             return { rejected: false, msg: '', created: true }
         }
-        let want = (hit) => {
+        let want = (a, b, hit) => {
+            //名稱...於Windows不能建立, 先以名稱拒絕(R-OPT-02)
+            let key = a.endsWith('/...') ? 'fdResult' : (b.endsWith('/...') ? 'fdDwAttime' : null)
+            if (process.platform === 'win32' && key !== null) {
+                return { rejected: true, msg: `invalid opt.${key}: must not contain a name that is reserved on Windows or ends with a dot or space`, created: false }
+            }
             return hit
                 ? { rejected: true, msg: msgOverlap, created: false }
                 : { rejected: false, msg: '', created: true }
         }
         for (let [a, b, hit] of cases) {
-            assert.strict.deepEqual([a, b, await check(a, b)], [a, b, want(hit)])
-            assert.strict.deepEqual([b, a, await check(b, a)], [b, a, want(hit)])
+            assert.strict.deepEqual([a, b, await check(a, b)], [a, b, want(a, b, hit)])
+            assert.strict.deepEqual([b, a, await check(b, a)], [b, a, want(b, a, hit)])
         }
         fs.rmSync(`${fdRoot}/overlapCases`, { recursive: true, force: true })
     })

@@ -25,7 +25,7 @@ A downloader for earthquake data from Taiwan CWA.
 
 | 名稱 | 參數 | 說明 |
 | --- | --- | --- |
-| WDwdataTweq | dayStart, dayEnd, [opt], [opt.keyId], [opt.fdTagRemove], [opt.fdDwAttime], [opt.fdDwCurrent], [opt.fdResult], [opt.fdResultTemp], [opt.fdTaskCpActualSrc], [opt.fdTaskCpSrc], [opt.srLog], [opt.useShowLog], [opt.funDownload], [opt.funGetCurrent], [opt.funAdd], [opt.funModify], [opt.funRemove], [opt.timeToleranceRemove] | 基於檔案之下載台灣氣象署地震數據與任務建構器 |
+| WDwdataTweq | dayStart, dayEnd, [opt], [opt.keyId], [opt.fdTagRemove], [opt.fdDwAttime], [opt.fdDwCurrent], [opt.fdResult], [opt.fdResultTemp], [opt.fdTaskCpActualSrc], [opt.fdTaskCpSrc], [opt.srLog], [opt.useShowLog], [opt.funDownload], [opt.funGetCurrent], [opt.funAdd], [opt.funModify], [opt.funRemove], [opt.timeToleranceRemove], [opt.debug], [opt.funLog] | 基於檔案之下載台灣氣象署地震數據與任務建構器 |
 
 <!-- wpt:api:end -->
 
@@ -165,7 +165,7 @@ console.log(fs.readFileSync('./_result/114116/eq.txt', 'utf8'))
 
 任務紀錄於每項處理後即寫入檔案,每項約需 7～14 毫秒;首次執行或一次變更數千項時,須計入此時間.
 `useShowLog: false` 時不輸出任何內容至 console,失敗與取消由 `change`、`end` 事件取得.
-氣象署查詢失敗(逾時、連線失敗、HTTP 狀態碼非 2xx、回應不是 JSON)取消本輪,各資料夾不變;`error` 事件帶 `code`,取得 HTTP 狀態碼者另帶 `httpStatus`.
+氣象署查詢失敗(逾時、連線失敗、HTTP 狀態碼非 2xx、回應不是 JSON)取消本輪,各資料夾不變;`error` 事件帶 `code`,已收到 HTTP 狀態碼者(含回應傳到一半斷線或逾時)另帶 `httpStatus`.
 
 ### 主鍵值
 各筆 `opt.keyId` 之值(下稱 `<id>`)用作檔名與資料夾名,自給處理函數者亦同:
@@ -212,6 +212,7 @@ await new Promise((resolve) => ev.on('end', resolve))
 ### 資料夾
 - 每一組設定各用一組資料夾,不得與另一組設定共用任一個,否則會互相清除數據與結果.同一組設定逐次移動起訖日者,沿用原資料夾.
 - 七個資料夾兩兩不同且互不包含,以實際位置判定.
+- 相對路徑(含預設值)於呼叫當下依工作目錄定案,其後改變工作目錄不影響各階段.
 - `fdDwAttime` 與 `fdDwCurrent` 須為實體資料夾,不得為符號連結或 junction;其上層可以是連結.勿於其中放置其他檔案.
 
 ### 建立時之拒絕訊息
@@ -227,6 +228,9 @@ await new Promise((resolve) => ev.on('end', resolve))
 | `invalid opt.fdResult: must be a non-blank string` | 資料夾選項為純空白 |
 | `invalid opt.fdResult: must not contain a NUL character` | 資料夾選項含 NUL |
 | `invalid opt.fdResult: must not contain a blank path segment` | 資料夾選項有一段為純空白,如 `./a/ /b` |
+| `invalid opt.fdResult: must not contain a name that is reserved on Windows or ends with a dot or space` | 於 Windows,資料夾選項有一段為保留裝置名(如 `con`)或以點、空白結尾 |
+| `invalid opt.fdResult: must not contain a name with control characters or <>:"\|?*` | 於 Windows,資料夾選項之最末段含控制字元或 `< > : " \| ? *` |
+| `invalid opt.fdResult: must not contain a parent folder name with control characters or <>:"\|?*` | 同上,但在上層之段 |
 | `invalid opt.funAdd: must be a function` | 函數選項不是函數 |
 | `invalid working folders: they must be paths whose real location can be read` | 某資料夾之實際位置無從判定,如指向已不存在位置之連結(`fdDwAttime`、`fdDwCurrent` 亦同) |
 | `invalid working folders: they must not be the same or contain one another` | 七個資料夾有相同或互相包含者 |
@@ -238,8 +242,8 @@ await new Promise((resolve) => ev.on('end', resolve))
 
 | 訊息 | 階段與結果 |
 | --- | --- |
-| `failed to download data: timeout` | 氣象署查詢逾時 60 秒,`code` 為 `E_TIMEOUT`;取消本輪 |
-| `failed to download data: connection failed` | 連線失敗,`code` 為系統錯誤碼或 `E_NETWORK`;取消本輪 |
+| `failed to download data: timeout` | 氣象署查詢逾時 60 秒,`code` 為 `E_TIMEOUT`,已收到狀態碼者另有 `httpStatus`;取消本輪 |
+| `failed to download data: connection failed` | 連線失敗或回應傳到一半斷線,`code` 為系統錯誤碼或 `E_NETWORK`,已收到狀態碼者另有 `httpStatus`;取消本輪 |
 | `failed to download data: unexpected http status` | HTTP 狀態碼非 2xx,`code` 為 `E_HTTP`,`httpStatus` 為狀態碼;取消本輪 |
 | `failed to download data: response is not valid json` | 回應不是 JSON,`code` 為 `E_RESPONSE`,`httpStatus` 為狀態碼;取消本輪 |
 | `invalid downloaded data: must be an array` | 氣象署之回應有 `data` 欄而不是陣列,`code` 為 `E_RESPONSE`;取消本輪 |
@@ -268,6 +272,28 @@ await new Promise((resolve) => ev.on('end', resolve))
 圖檔下載之連線失敗與逾時,`msg` 為 Node.js 之 `fetch` 所給訊息(如 `fetch failed`).
 
 ## Breaking changes
+
+### Relative folders are fixed when the function is called, and folder names that cannot be created are rejected first
+Applies to the release after 1.0.129.
+
+- **Relative paths of the seven folders** (including the default ones)
+    - **Before**: they were looked up again in every step. When the program changed its working directory after the call, for example with `process.chdir()`, the later steps read, wrote and removed files in the folders with the same names under the new working directory.
+    - **After**: they are turned into absolute paths when `WDwdataTweq` is called. A later change of the working directory has no effect. Absolute paths are used as before.
+- **Folder names that cannot be created on Windows** (a name that ends with a dot or a space, a reserved name such as `con`, or a name with control characters or `< > : " | ? *`), Windows only
+    - **Before**: the call was rejected with `invalid <key>: can not be created or used as a folder` when the folder was created, so the folders before it were left behind. A name of this kind as `fdTagRemove` was accepted when `timeToleranceRemove` was 0.
+    - **After**: the call is rejected with `invalid opt.<key>: must not contain ...` for all seven folders, before any folder is created.
+- **`fdDwAttime` or `fdDwCurrent` with `..` after a symbolic link** (for example `link/../current`), on systems other than Windows
+    - **Before**: the check for a link looked at the path with `..` removed as text, which can be another item than the one the system uses. A plain folder could be rejected, and a link could be accepted.
+    - **After**: the check looks at the item that the system reaches. The check of `w-dwdata-builder`, which runs after it, does the same in the releases after 1.1.79.
+- **`httpStatus` when the response of a CWA query stops halfway** (timeout or lost connection while the body is read)
+    - **Before**: the error had only `code`.
+    - **After**: it also has the `httpStatus` that had been received. A failure before the status is received has none, as before.
+- **A response with a status other than 2xx** (CWA query and pictures)
+    - **Before**: the error, or the next try of a picture, waited until the unread body was canceled.
+    - **After**: the body is canceled without waiting. The errors, the number of tries and the time between them are the same.
+- **Migration**
+    - Give the folders of the working directory you want at the time of the call, or absolute paths.
+    - If your code compares the message for a folder name that cannot be created, or whole error objects, accept the new ones.
 
 ### A failed CWA query is reported as an error, and items with unusable key values are no longer passed to your own functions
 Applies to the release after 1.0.128 (requires `w-dwdata-builder` 1.1.79 or later; its [Breaking changes](https://github.com/yuda-lyu/w-dwdata-builder#breaking-changes) apply to this package as well).

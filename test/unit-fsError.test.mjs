@@ -334,6 +334,23 @@ describe('fsError', function() {
             assert.strict.deepEqual(srv.reqs.length, numReqs)
         })
 
+        _.each([
+            ['本身', 'alias', ''],
+            ['之上層', 'alias/sub', 'sub/'],
+            ['之上層(目的資料夾已存在)', 'alias/has', 'has/'],
+        ], ([name, rel, at], i) => {
+            it(`test fsError: downloadPics之目的資料夾${name}為連結時, 照常下載4張圖檔至連結所指處`, async function() {
+                let base = `${fdRoot}/picsLink${i}`
+                fs.mkdirSync(`${base}/real/has`, { recursive: true })
+                mkJunction(`${base}/real`, `${base}/alias`)
+                await downloadPics(`${base}/${rel}`, eqA, { useShowLog: false })
+                let fns = ['picEqIntensity.png', 'picEqPga.png', 'picEqPgv.png', 'picEqReport.gif']
+                let want = [..._.map(fns, (fn) => `${at}${fn}`), 'has/', ...(at === 'sub/' ? ['sub/'] : [])].sort()
+                assert.strict.deepEqual(readTree(`${base}/real`), want)
+                assert.strict.deepEqual(fs.lstatSync(`${base}/alias`).isSymbolicLink(), true)
+            })
+        })
+
     })
 
     describe('預設funRemove', function() {

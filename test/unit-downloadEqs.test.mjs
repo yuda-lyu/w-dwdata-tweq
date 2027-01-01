@@ -9,7 +9,8 @@ import downloadEqs from '../src/downloadEqs.mjs'
 
 describe('downloadEqs', function() {
 
-    //規格(sgud/rule/rulebook.md第6節R-NET-01): 單次請求帶AbortSignal.timeout(60000), 含讀取回應本文; 下載失敗(逾時、連線失敗、非2xx、回應不是JSON)一律reject固定訊息之錯誤並設code, 有HTTP回應而未讀得JSON者另設httpStatus
+    //規格(sgud/rule/rulebook.md第6節R-NET-01): 單次請求帶AbortSignal.timeout(60000), 含讀取回應本文; 下載失敗(逾時、連線失敗、非2xx、回應不是JSON)一律reject固定訊息之錯誤並設code, 有HTTP回應而未讀得JSON者(含本文讀到一半斷線或逾時)另設httpStatus
+    //規格(同節R-NET-04): 非2xx者取消不讀取之本文, 不等待取消完成, 取消失敗不影響錯誤之回報
     //錯誤不帶網址、對端位址、回應內容、原錯誤與其訊息; 本函數不輸出至console
     //servers, 逾時測試建立之伺服器, 測試後關閉
     let servers = []
@@ -28,8 +29,8 @@ describe('downloadEqs', function() {
     //errOf, 預期之錯誤
     let errOf = (msg, props) => ({ msg: `failed to download data: ${msg}`, isErr: true, cause: undefined, props })
 
-    //callLocal, 以真fetch(轉至本機伺服器, 其餘參數原樣轉交)執行一次downloadEqs, 時限以150ms取代(正式碼之60000不變)
-    let callLocal = async(handler) => {
+    //callLocal, 以真fetch(轉至本機伺服器, 其餘參數原樣轉交)執行一次downloadEqs, 時限以ms取代(正式碼之60000不變)
+    let callLocal = async(handler, ms = 150) => {
         let sockets = new Set()
         let srv = http.createServer(handler)
         srv.on('connection', (s) => {
@@ -49,10 +50,10 @@ describe('downloadEqs', function() {
         let timeoutOri = AbortSignal.timeout
         let m = mock.method(AbortSignal, 'timeout', (v) => {
             limits.push(v)
-            return timeoutOri.call(AbortSignal, 150)
+            return timeoutOri.call(AbortSignal, ms)
         })
         let msConsole = []
-        let ms = _.map(['log', 'info', 'warn', 'error'], (k) => mock.method(console, k, (...args) => {
+        let mcs = _.map(['log', 'info', 'warn', 'error'], (k) => mock.method(console, k, (...args) => {
             msConsole.push(args)
         }))
         try {
@@ -64,7 +65,7 @@ describe('downloadEqs', function() {
         }
         finally {
             globalThis.fetch = fetchOri
-            _.each(ms, (o) => o.mock.restore())
+            _.each(mcs, (o) => o.mock.restore())
             m.mock.restore()
         }
     }
@@ -82,12 +83,12 @@ describe('downloadEqs', function() {
         chkClean(v)
     })
 
-    it('test downloadEqs: 回了標頭後本文停住時亦於時限後reject固定訊息, code為E_TIMEOUT', async function() {
+    it('test downloadEqs: 回了標頭後本文停住時亦於時限後reject固定訊息, code為E_TIMEOUT並帶httpStatus', async function() {
         let v = await callLocal((req, res) => {
             res.writeHead(200, { 'Content-Type': 'application/json' })
             res.write('{"data":[')
         })
-        assert.strict.deepEqual(v.err, errOf('timeout', { code: 'E_TIMEOUT' }))
+        assert.strict.deepEqual(v.err, errOf('timeout', { code: 'E_TIMEOUT', httpStatus: 200 }))
         assert.strict.deepEqual(v.limits, [60000])
         chkClean(v)
     })
@@ -109,15 +110,15 @@ describe('downloadEqs', function() {
     })
 
     _.each([
-        ['未回應即中斷', (req) => req.socket.destroy()],
-        ['本文傳到一半中斷', (req, res) => {
-            res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': 1000 })
+        ['未回應即中斷', {}, (req) => req.socket.destroy()],
+        ['本文傳到一半中斷', { httpStatus: 206 }, (req, res) => {
+            res.writeHead(206, { 'Content-Type': 'application/json', 'Content-Length': 1000 })
             res.write('{"data":[', () => setTimeout(() => res.destroy(), 30))
         }],
-    ], ([name, handler]) => {
-        it(`test downloadEqs: 連線${name}時reject固定訊息, code為系統錯誤碼, 不帶位址`, async function() {
+    ], ([name, kp, handler]) => {
+        it(`test downloadEqs: 連線${name}時reject固定訊息, code為系統錯誤碼, 已收到狀態碼者帶httpStatus, 不帶位址`, async function() {
             let v = await callLocal(handler)
-            assert.strict.deepEqual(v.err, errOf('connection failed', { code: _.get(v, 'err.props.code') }))
+            assert.strict.deepEqual(v.err, errOf('connection failed', { code: _.get(v, 'err.props.code'), ...kp }))
             assert.match(v.err.props.code, /^(UND_ERR_SOCKET|ECONNRESET)$/)
             chkClean(v)
         })
@@ -136,6 +137,85 @@ describe('downloadEqs', function() {
             m.mock.restore()
         }
         assert.strict.deepEqual(getErr(err), errOf('connection failed', { code: 'E_NETWORK' }))
+    })
+
+    //errBy, 以fetch之替身執行一次downloadEqs, 回傳其錯誤; 1秒內未結束者為'waiting'
+    let errBy = async(res) => {
+        let m = mock.method(globalThis, 'fetch', async() => res)
+        let t = null
+        try {
+            return await Promise.race([
+                downloadEqs('2022-12-24', '2022-12-24').then(() => null, getErr),
+                new Promise((resolve) => {
+                    t = setTimeout(() => resolve('waiting'), 1000)
+                }),
+            ])
+        }
+        finally {
+            clearTimeout(t)
+            m.mock.restore()
+        }
+    }
+
+    it('test downloadEqs: 讀取本文失敗而原錯誤沒有代碼時, code為E_NETWORK並帶httpStatus', async function() {
+        let err = await errBy({ ok: true, status: 203, json: () => Promise.reject(new TypeError('terminated body-7788')) })
+        assert.strict.deepEqual(err, errOf('connection failed', { code: 'E_NETWORK', httpStatus: 203 }))
+    })
+
+    it('test downloadEqs: 非2xx而對端未結束本文時, 取消不讀取之本文使連線關閉', async function() {
+        let onClose = null
+        let pmClose = new Promise((resolve) => {
+            onClose = () => resolve('closed')
+        })
+        let v = await callLocal((req, res) => {
+            res.on('close', onClose)
+            res.writeHead(503, { 'Content-Type': 'application/json' })
+            res.write('{"data":[')
+        }, 60000) //不由逾時中止
+        assert.strict.deepEqual(v.err, errOf('unexpected http status', { code: 'E_HTTP', httpStatus: 503 }))
+        let t = null
+        let pmLate = new Promise((resolve) => {
+            t = setTimeout(() => resolve('still open'), 2000)
+        })
+        assert.strict.deepEqual(await Promise.race([pmClose, pmLate]), 'closed')
+        clearTimeout(t)
+    })
+
+    _.each([
+        ['永不完成', () => new Promise(() => {})],
+        ['被reject', () => Promise.reject(new Error('cancel failed body-7788'))],
+        ['同步拋錯', () => {
+            throw new Error('cancel failed body-7788')
+        }],
+        ['沒有本文', null],
+    ], ([name, cancel]) => {
+        it(`test downloadEqs: 非2xx而取消本文${name}時, 仍回報同一錯誤而不等待, 無未處理之rejection`, async function() {
+            let n = 0
+            let body = null
+            if (cancel !== null) {
+                body = {
+                    cancel: () => {
+                        n++
+                        return cancel()
+                    },
+                }
+            }
+            let rejections = []
+            let onRejection = (err) => {
+                rejections.push(err.message)
+            }
+            process.on('unhandledRejection', onRejection)
+            try {
+                let err = await errBy({ ok: false, status: 502, body })
+                assert.strict.deepEqual(err, errOf('unexpected http status', { code: 'E_HTTP', httpStatus: 502 }))
+                assert.strict.deepEqual(n, cancel === null ? 0 : 1)
+                await new Promise((resolve) => setImmediate(() => setImmediate(resolve)))
+            }
+            finally {
+                process.off('unhandledRejection', onRejection)
+            }
+            assert.strict.deepEqual(rejections, [])
+        })
     })
 
     //call, 攔截fetch執行一次downloadEqs, 回傳所送出之請求與downloadEqs之回傳值

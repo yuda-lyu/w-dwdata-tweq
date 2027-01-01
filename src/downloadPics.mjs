@@ -1,11 +1,10 @@
 import pmSeries from 'wsemi/src/pmSeries.mjs'
-import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import downloadFile from './downloadFile.mjs'
 
 
-//downloadPics, 下載地震數據v之4張圖檔至資料夾fd(不存在時建立), opt轉交downloadFile
+//downloadPics, 下載地震數據v之4張圖檔至資料夾fd(不存在時建立, 已為資料夾或指向資料夾之連結者照用), opt轉交downloadFile
 let downloadPics = async (fd, v, opt = {}) => {
 
     // urlWebEqInfor: 'https://scweb.cwa.gov.tw/zh-TW/earthquake/Details/2024040307580971019',
@@ -17,10 +16,8 @@ let downloadPics = async (fd, v, opt = {}) => {
     // urlPicEqPga: 'https://scweb.cwa.gov.tw/webdata/drawTrace/plotContour/2024/2024019a.png',
     // urlPicEqPgv: 'https://scweb.cwa.gov.tw/webdata/drawTrace/plotContour/2024/2024019v.png'
 
-    //check
-    if (!fsIsFolder(fd)) {
-        chkFsResult(fsCreateFolder(fd), 'failed to create folder for pictures')
-    }
+    //fsCreateFolder
+    chkFsResult(fsCreateFolder(fd, { followLink: true }), 'failed to create folder for pictures')
 
     //ms
     let ms = [

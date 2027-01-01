@@ -32,7 +32,7 @@ describe('readme', function() {
 
     //msgsOf, 取表格首欄以反引號括住之各訊息
     let msgsOf = (title) => _.flatMap(sectionOf(title).split('\n').filter((v) => v.startsWith('| `')), (v) => {
-        return [...v.split(' | ')[0].matchAll(/`([^`]+)`/g)].map((m) => m[1])
+        return [...v.split(' | ')[0].matchAll(/`([^`]+)`/g)].map((m) => m[1].replaceAll('\\|', '|')) //表格內之直線以\|表示
     })
 
     //fdsOf, base內之七個工作資料夾(不建立)
@@ -49,6 +49,9 @@ describe('readme', function() {
         'invalid opt.fdResult: must be a non-blank string': () => ({ kp: { fdResult: '  ' } }),
         'invalid opt.fdResult: must not contain a NUL character': (base) => ({ kp: { fdResult: `${base}/a\0` } }),
         'invalid opt.fdResult: must not contain a blank path segment': (base) => ({ kp: { fdResult: `${base}/a/ /b` } }),
+        'invalid opt.fdResult: must not contain a name that is reserved on Windows or ends with a dot or space': (base) => ({ kp: { fdResult: `${base}/con` }, win: true }),
+        'invalid opt.fdResult: must not contain a name with control characters or <>:"|?*': (base) => ({ kp: { fdResult: `${base}/a<b` }, win: true }),
+        'invalid opt.fdResult: must not contain a parent folder name with control characters or <>:"|?*': (base) => ({ kp: { fdResult: `${base}/a<b/c` }, win: true }),
         'invalid opt.funAdd: must be a function': () => ({ kp: { funAdd: 'x' } }),
         'invalid working folders: they must be paths whose real location can be read': (base) => {
             mkJunction(`${base}/none`, `${base}/fdResult`)
@@ -75,7 +78,10 @@ describe('readme', function() {
             let base = `${fdRoot}/reject-${i}`
             fs.rmSync(base, { recursive: true, force: true })
             fs.mkdirSync(base, { recursive: true })
-            let { dayStart = '2025-01-01', opt, kp, created = false } = rejects[msg](base)
+            let { dayStart = '2025-01-01', opt, kp, created = false, win = false } = rejects[msg](base)
+            if (win && process.platform !== 'win32') {
+                this.skip() //其他平台為合法名稱
+            }
             let calls = 0
             let f = async() => {
                 calls++

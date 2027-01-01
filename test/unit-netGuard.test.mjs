@@ -278,7 +278,7 @@ describe('netGuard', function() {
             let fns = fs.readdirSync(path.join(fdPkg, 'test/lib')).filter((v) => {
                 return v !== 'netGuard.mjs' && fs.readFileSync(path.join(fdPkg, 'test/lib', v), 'utf8').includes('../../src/')
             })
-            assert.strict.deepEqual(fns.sort(), ['netGuardChild.mjs', 'parseDataChild.mjs', 'runTools.mjs', 'wiringChild.mjs'])
+            assert.strict.deepEqual(fns.sort(), ['cwdChild.mjs', 'netGuardChild.mjs', 'parseDataChild.mjs', 'runTools.mjs', 'wiringChild.mjs'])
             let r = fns.filter((v) => !isGuarded(fs.readFileSync(path.join(fdPkg, 'test/lib', v), 'utf8'), reGuardLib))
             assert.strict.deepEqual(r, [])
         })

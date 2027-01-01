@@ -296,6 +296,28 @@ describe('options', function() {
             }
         })
 
+        //名稱不能建立者(wsemi之winName, 只於Windows判定)於入口拒絕, 先於建立任何資料夾(R-OPT-02)
+        let descName = 'must not contain a name that is reserved on Windows or ends with a dot or space'
+        let descChar = 'must not contain a name with control characters or <>:"|?*'
+        _.each([
+            ['結尾為點', './a.', descName],
+            ['結尾為空白', './a ', descName],
+            ['為保留裝置名', './con', descName],
+            ['之上層為保留裝置名', './nul/a', descName],
+            ['含不允許之字元', './a<b', descChar],
+            ['含冒號', './a:b', descChar],
+            ['之上層含不允許之字元', './a?b/c', 'must not contain a parent folder name with control characters or <>:"|?*'],
+        ], ([name, v, desc], i) => {
+            it(`test options: 七個資料夾之名稱${name}時於Windows上即拒, 不建立任何資料夾`, async function() {
+                if (process.platform !== 'win32') {
+                    this.skip() //其他平台為合法名稱
+                }
+                for (let k of keysFolder) {
+                    await rejectsAll(`fdName${i}/${k}`, k, [v], `invalid opt.${k}: ${desc}`)
+                }
+            })
+        })
+
         it('test options: 尾端分隔之有效路徑照收, 未給與null取預設資料夾名稱', async function() {
             let { base, opt } = baseOpt('fdTrailing')
             for (let k of keysFolder) {

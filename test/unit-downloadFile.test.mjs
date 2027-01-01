@@ -13,7 +13,8 @@ import { addUndo, restoreAll, cleanRoot, runWiring } from './lib/runTools.mjs'
 //3. 寫檔為原子寫入(暫存檔改名), 失敗時不留半份檔亦不留暫存檔; 不建立上層資料夾
 //4. reject最後一次嘗試之原錯誤; fetch於網址不能解析或帶帳密時之錯誤訊息含完整網址, 改固定訊息
 //5. 每次嘗試失敗於console輸出一列固定訊息: 非2xx帶狀態碼, 其他帶錯誤類別與代碼; 不帶原錯誤物件、其訊息、statusText、位址、本機路徑與網址
-//全部使用本機假伺服器(listen(0)), 不連外部網站
+//6. 非2xx者取消不讀取之本文, 不等待取消完成(R-NET-04)
+//全部使用本機假伺服器(listen(0))或fetch之替身, 不連外部網站
 describe('downloadFile', function() {
 
     //fdRoot, 本檔測試資料夾
@@ -264,6 +265,45 @@ describe('downloadFile', function() {
         assert.strict.deepEqual(srv.reqs.length, 3)
         assert.strict.deepEqual(fs.readdirSync(fdRoot), [])
     })
+
+    for (let [name, numBad, msg] of [
+        ['第3次成功者返回成功', 2, null],
+        ['3次皆非2xx者回報最後一次之錯誤', 3, 'can not download file, status[503]: Busy 3'],
+    ]) {
+        it(`test downloadFile: 取消非2xx之本文永不完成時, 仍等待固定間隔後再次嘗試, ${name}`, async function() {
+            let n = 0
+            let numCancel = 0
+            let fetchOri = globalThis.fetch
+            globalThis.fetch = async() => {
+                n++
+                if (n > numBad) {
+                    return new Response(body)
+                }
+                return {
+                    ok: false,
+                    status: 503,
+                    statusText: `Busy ${n}`,
+                    body: {
+                        cancel: () => {
+                            numCancel++
+                            return new Promise(() => {})
+                        },
+                    },
+                }
+            }
+            addUndo(() => {
+                globalThis.fetch = fetchOri
+            })
+            let err = await Promise.race([
+                msgOf(downloadFile('http://127.0.0.1:1/a.png', `${fdRoot}/a.png`)),
+                new Promise((resolve) => setTimeout(() => resolve({ message: 'waiting' }), 2000).unref()),
+            ])
+            assert.strict.deepEqual(err && err.message, msg)
+            assert.strict.deepEqual([n, numCancel, numWaits()], [3, numBad, 2])
+            assert.strict.deepEqual(logs, Array.from({ length: numBad }, () => ['can not download file, status[503]']))
+            assert.strict.deepEqual(fs.readdirSync(fdRoot), msg === null ? ['a.png'] : [])
+        })
+    }
 
     it('test downloadFile: 網址不能解析或帶帳密時錯誤訊息與輸出不含網址與查詢字串', async function() {
         for (let [url, brief] of [['http://[bad/x?key=SECRET', '(TypeError ERR_INVALID_URL)'], ['/rel?key=SECRET', '(TypeError ERR_INVALID_URL)'], ['http://u:p@127.0.0.1:1/x?key=SECRET', '(TypeError)']]) {
