@@ -15,7 +15,7 @@ import { dayStart, dayEnd, treeOfPics, unlinkLink, addUndo, restoreAll, cleanRoo
 //   逐項函數(預設funRemove、funAdd、funModify)拋錯: 該項列failed、不進fdDwCurrent, 下輪重試, 排除原因後成功
 //   階段函數(預設funDownload)拋錯: 取消本輪, 不逐項處理, fdDwCurrent維持前次內容
 //2. 預設funRemove: 目標不存在視為已刪除; 是資料夾則刪除; 存在而非實體資料夾(檔案、符號連結、junction, 含掛載點型junction)者列failed, 不跟隨連結刪除; 預設funAdd與funModify遇此類目標亦列failed且不下載
-//   目標型別之查詢(lstat與核對實際位置)失敗者以固定訊息'failed to check result folder'列failed, 不論stat是否可取得; 查詢之間目標已消失者視為不存在
+//   目標種類之查詢(取狀態與核對實際位置)失敗者以固定訊息'failed to check result folder'列failed, 不論stat是否可取得; 取得狀態後目標已消失者視為不存在
 //   任務紀錄資料夾(fdTaskCpActualSrc、fdTaskCpSrc)無法使用時建構即以固定訊息reject, 不進行偵測(依賴之行為, w-data-scheduler 1.0.80起, R-FSE-04)
 //3. 預設funDownload於寫檔前清空fdDwAttime: 移出下載區間之項只判刪除一次, 其舊檔不留於fdDwCurrent; 下載失敗或無數據之輪不同步, fdDwCurrent維持前次內容
 //4. 預設funAdd與funModify先於fdResultTemp下載與裁切, 全部成功後才以改名替換fdResult/<主鍵值>(下載、裁切與替換之失敗案另見unit-renew.test.mjs)
@@ -139,11 +139,10 @@ describe('fsError', function() {
             assert.strict.deepEqual(readTree(fdOut), ['keep.txt'])
         })
 
-        it('test fsError: 判定目標型別之查詢失敗時, 該項列failed且不下載, 錯誤為固定訊息帶code', async function() {
-            let fds = initFolders('addStatKind')
+        it('test fsError: 核對目標實際位置失敗時, 該項列failed且不下載, 錯誤為固定訊息帶code', async function() {
+            let fds = initFolders('addReal')
             seedResult(fds, idA)
-            let n = 0
-            let m = mockFail('lstatSync', (p) => isPath(p, `${fds.fdResult}/${idA}`) && ++n === 2, 'EACCES', 1) //第1次為存在查詢, 第2次為型別判定
+            let m = mockFailReal(`${fds.fdResult}/${idA}`, 'EACCES')
             let numReqs = srv.reqs.length
 
             let r1 = await runCapture(fds, { funDownload: funDownloadOf(fds, eqA) })
@@ -155,12 +154,11 @@ describe('fsError', function() {
             assert.strict.deepEqual(srv.reqs.length, numReqs, '不下載圖檔')
         })
 
-        it('test fsError: 判定目標型別時lstat與stat皆被拒, 該項列failed且不下載, 錯誤為固定訊息帶code', async function() {
+        it('test fsError: 判定目標種類時lstat與stat皆被拒, 該項列failed且不下載, 錯誤為固定訊息帶code', async function() {
             let fds = initFolders('addStatBoth')
             seedResult(fds, idA)
             let fd = `${fds.fdResult}/${idA}`
-            let n = 0
-            let m = mockFail('lstatSync', (p) => isPath(p, fd) && ++n === 2, 'EACCES', 1) //第1次為存在查詢, 第2次為型別判定
+            let m = mockFail('lstatSync', fd, 'EACCES', 1)
             mockFail('statSync', fd, 'EACCES')
             let numReqs = srv.reqs.length
 
@@ -446,27 +444,12 @@ describe('fsError', function() {
             assert.strict.deepEqual(readTree(fdOut), ['keep.txt'])
         })
 
-        it('test fsError: 判定目標型別之查詢失敗時, 該項列failed且不刪除, 錯誤為固定訊息帶code', async function() {
-            let fds = initFolders('removeStatKind')
-            seedCurrent(fds, eqA, eqB)
-            seedResult(fds, idA)
-            let n = 0
-            let m = mockFail('lstatSync', (p) => isPath(p, `${fds.fdResult}/${idA}`) && ++n === 2, 'EACCES', 1) //第1次為存在查詢, 第2次為型別判定
-
-            let r1 = await runRemove(fds, {}, true)
-            assert.strict.deepEqual(m.hit(), 1)
-            assertRemoveFail(r1, 'failed to check result folder', 'EACCES')
-            assertFixedErr(r1.errs, 'failed to check result folder', 'EACCES', idA)
-            assert.strict.deepEqual(r1.result, [`${idA}/`, `${idA}/old.txt`])
-        })
-
-        it('test fsError: 判定目標型別時lstat與stat皆被拒, 該項列failed且不刪除, 錯誤為固定訊息帶code', async function() {
+        it('test fsError: 判定目標種類時lstat與stat皆被拒, 該項列failed且不刪除, 錯誤為固定訊息帶code', async function() {
             let fds = initFolders('removeStatBoth')
             seedCurrent(fds, eqA, eqB)
             seedResult(fds, idA)
             let fd = `${fds.fdResult}/${idA}`
-            let n = 0
-            let m = mockFail('lstatSync', (p) => isPath(p, fd) && ++n === 2, 'EACCES', 1) //第1次為存在查詢, 第2次為型別判定
+            let m = mockFail('lstatSync', fd, 'EACCES', 1)
             mockFail('statSync', fd, 'EACCES')
 
             let r1 = await runRemove(fds, {}, true)
@@ -476,20 +459,20 @@ describe('fsError', function() {
             assert.strict.deepEqual(r1.result, [`${idA}/`, `${idA}/old.txt`])
         })
 
-        it('test fsError: 兩次查詢之間目標已被他方移除時, 視為已刪除', async function() {
+        it('test fsError: 取得狀態後目標已被他方移除時, 視為已刪除', async function() {
             let fds = initFolders('removeVanish')
             seedCurrent(fds, eqA, eqB)
             seedResult(fds, idA)
             let fd = `${fds.fdResult}/${idA}`
             let n = 0
-            beforeCall(fs, 'lstatSync', (p) => {
-                if (isPath(p, fd) && ++n === 2) {
-                    fs.rmSync(fd, { recursive: true }) //第2次查詢前真的移除, 該次查詢取得真實之ENOENT
+            beforeCall(fs.realpathSync, 'native', (p) => {
+                if (isPath(p, fd) && ++n === 1) {
+                    fs.rmSync(fd, { recursive: true }) //核對實際位置前真的移除, 該次查詢取得真實之ENOENT
                 }
             })
 
             let r1 = await runRemove(fds)
-            assert.ok(n >= 2, '移除須實際發生')
+            assert.ok(n >= 1, '移除須實際發生')
             assertRemoveOk(r1)
             assert.strict.deepEqual(r1.result, [])
         })
@@ -507,17 +490,20 @@ describe('fsError', function() {
             assert.strict.deepEqual(r1.result, [`${idA}/`, `${idA}/old.txt`])
         })
 
-        it('test fsError: 核對目標實際位置回不存在而目標仍在時, 判為非實體資料夾, 不視為已刪除', async function() {
-            let fds = initFolders('removeRealMissing')
-            seedCurrent(fds, eqA, eqB)
-            seedResult(fds, idA)
-            let m = mockFailReal(`${fds.fdResult}/${idA}`, 'ENOENT')
+        for (let code of ['ENOENT', 'ENOTDIR', 'EISDIR']) {
+            it(`test fsError: 核對目標實際位置回${code}而目標仍在時, 判為判不出, 不視為已刪除`, async function() {
+                let fds = initFolders(`removeReal${code}`)
+                seedCurrent(fds, eqA, eqB)
+                seedResult(fds, idA)
+                let m = mockFailReal(`${fds.fdResult}/${idA}`, code)
 
-            let r1 = await runRemove(fds, {}, true)
-            assert.strict.deepEqual(m.hit(), 1)
-            assertRemoveFail(r1, 'result folder is not a folder')
-            assert.strict.deepEqual(r1.result, [`${idA}/`, `${idA}/old.txt`])
-        })
+                let r1 = await runRemove(fds, {}, true)
+                assert.strict.deepEqual(m.hit(), 1)
+                assertRemoveFail(r1, 'failed to check result folder', 'EINVAL') //三碼代表不存在或種類不符, wsemi改以EINVAL回報存在之資料夾
+                assertFixedErr(r1.errs, 'failed to check result folder', 'EINVAL', idA)
+                assert.strict.deepEqual(r1.result, [`${idA}/`, `${idA}/old.txt`])
+            })
+        }
 
         it('test fsError: 目標為指向同層他資料夾之掛載點型junction時, 該項列failed, 連結與其目標內容皆保留', async function() {
             let fds = initFolders('removeMountSibling')

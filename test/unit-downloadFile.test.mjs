@@ -14,6 +14,7 @@ import { addUndo, restoreAll, cleanRoot, runWiring } from './lib/runTools.mjs'
 //4. reject最後一次嘗試之原錯誤; fetch於網址不能解析或帶帳密時之錯誤訊息含完整網址, 改固定訊息
 //5. 每次嘗試失敗於console輸出一列固定訊息: 非2xx帶狀態碼, 其他帶錯誤類別與代碼; 不帶原錯誤物件、其訊息、statusText、位址、本機路徑與網址
 //6. 非2xx者取消不讀取之本文, 不等待取消完成(R-NET-04)
+//7. 204、205與本文0位元組之回應為失敗: 照常重試, 輸出與訊息帶狀態碼或'empty response', 不寫檔, 既有之檔不變(R-NET-06)
 //全部使用本機假伺服器(listen(0))或fetch之替身, 不連外部網站
 describe('downloadFile', function() {
 
@@ -304,6 +305,60 @@ describe('downloadFile', function() {
             assert.strict.deepEqual(fs.readdirSync(fdRoot), msg === null ? ['a.png'] : [])
         })
     }
+
+    //useResponses, 以替身取代fetch, 依序交出gens所產生之回應(逾個數者取最後一個), 回傳取得請求次數之函數
+    let useResponses = (gens) => {
+        let n = 0
+        let fetchOri = globalThis.fetch
+        globalThis.fetch = async() => {
+            n++
+            return gens[Math.min(n, gens.length) - 1]()
+        }
+        addUndo(() => {
+            globalThis.fetch = fetchOri
+        })
+        return () => n
+    }
+
+    for (let [name, gen, reason, text] of [
+        ['204', () => new Response(null, { status: 204, statusText: 'No Content' }), 'status[204]', ': No Content'],
+        ['205', () => new Response(null, { status: 205, statusText: 'Reset Content' }), 'status[205]', ': Reset Content'],
+        ['200而本文0位元組', () => new Response('', { status: 200 }), 'empty response', ''],
+        ['200而沒有本文', () => new Response(null, { status: 200 }), 'empty response', ''],
+        ['206而本文0位元組', () => new Response('', { status: 206 }), 'empty response', ''],
+    ]) {
+        it(`test downloadFile: 回應為${name}時為失敗, 3次嘗試各輸出一列, 不寫出檔案, 既有之檔不變`, async function() {
+            let num = useResponses([gen])
+            let err = await msgOf(downloadFile('http://127.0.0.1:1/a.png?token=SECRET', `${fdRoot}/a.png`))
+            assert.strict.deepEqual(err instanceof Error, true)
+            assert.strict.deepEqual(err.message, `can not download file, ${reason}${text}`)
+            assert.strict.deepEqual([num(), numWaits()], [3, 2])
+            assert.strict.deepEqual(logs, [1, 2, 3].map(() => [`can not download file, ${reason}`]))
+            assert.strict.deepEqual(fs.readdirSync(fdRoot), [])
+
+            fs.writeFileSync(`${fdRoot}/a.png`, 'old', 'utf8')
+            await msgOf(downloadFile('http://127.0.0.1:1/a.png', `${fdRoot}/a.png`))
+            assert.strict.deepEqual(fs.readFileSync(`${fdRoot}/a.png`, 'utf8'), 'old')
+            assert.strict.deepEqual(fs.readdirSync(fdRoot), ['a.png'])
+        })
+    }
+
+    it('test downloadFile: 前兩次為204與本文0位元組而第3次有內容時, 返回成功並寫入該內容', async function() {
+        let num = useResponses([() => new Response(null, { status: 204 }), () => new Response(''), () => new Response(body)])
+        await downloadFile('http://127.0.0.1:1/a.png', `${fdRoot}/a.png`)
+        assert.strict.deepEqual([num(), numWaits()], [3, 2])
+        assert.strict.deepEqual(logs, [['can not download file, status[204]'], ['can not download file, empty response']])
+        assert.ok(fs.readFileSync(`${fdRoot}/a.png`).equals(body))
+    })
+
+    it('test downloadFile: 本文只有1位元組, 或為200以外有內容之2xx時, 照常寫入', async function() {
+        for (let [status, content] of [[200, 'x'], [201, 'ab'], [206, 'abc']]) {
+            let num = useResponses([() => new Response(content, { status })])
+            await downloadFile('http://127.0.0.1:1/a.png', `${fdRoot}/a.png`)
+            assert.strict.deepEqual([status, num(), fs.readFileSync(`${fdRoot}/a.png`, 'utf8')], [status, 1, content])
+        }
+        assert.strict.deepEqual(logs, [])
+    })
 
     it('test downloadFile: 網址不能解析或帶帳密時錯誤訊息與輸出不含網址與查詢字串', async function() {
         for (let [url, brief] of [['http://[bad/x?key=SECRET', '(TypeError ERR_INVALID_URL)'], ['/rel?key=SECRET', '(TypeError ERR_INVALID_URL)'], ['http://u:p@127.0.0.1:1/x?key=SECRET', '(TypeError)']]) {

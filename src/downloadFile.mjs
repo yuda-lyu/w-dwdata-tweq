@@ -27,11 +27,11 @@ let hideUrl = (err, url) => {
 }
 
 
-//attempt, 單次嘗試, 失敗時於console輸出一列固定訊息(useShowLog為true時)後拋錯: 回應非2xx者帶狀態碼, 其他帶錯誤類別與代碼(同downloadEqs)
+//attempt, 單次嘗試, 失敗時於console輸出一列固定訊息(useShowLog為true時)後拋錯: 有回應而沒有可用之內容者帶其原因, 其他帶錯誤類別與代碼(同downloadEqs)
 let attempt = async (url, fp, useShowLog) => {
 
-    //status, 回應非2xx時之HTTP狀態碼
-    let status = null
+    //reason, 有回應而沒有可用內容之原因: 狀態碼(非2xx, 或規定沒有本文之204、205)或本文為0位元組
+    let reason = ''
 
     try {
 
@@ -39,8 +39,8 @@ let attempt = async (url, fp, useShowLog) => {
         let res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) })
 
         //check, fetch於非2xx時不拋錯, 須自行檢查; 不讀取之本文須取消使連線釋放, 不等待取消完成, 取消失敗不影響重試與錯誤之回報
-        if (!res.ok) {
-            status = res.status
+        if (!res.ok || res.status === 204 || res.status === 205) {
+            reason = `status[${res.status}]`
             pm2resolve(() => res.body?.cancel())()
             throw new Error(`can not download file, status[${res.status}]: ${res.statusText}`)
         }
@@ -49,6 +49,12 @@ let attempt = async (url, fp, useShowLog) => {
         let arrayBuffer = await res.arrayBuffer()
         let buffer = Buffer.from(arrayBuffer)
 
+        //check, 沒有內容者不寫檔
+        if (buffer.length === 0) {
+            reason = 'empty response'
+            throw new Error('can not download file, empty response')
+        }
+
         //writeFile, 原子寫入(同資料夾暫存檔再改名), 失敗時不留半份檔; 上層資料夾須已存在
         chkFsResult(fsWriteBufferAtomic(fp, buffer, { createParent: false }), 'failed to write file')
 
@@ -56,7 +62,7 @@ let attempt = async (url, fp, useShowLog) => {
     catch (err) {
         //不印原錯誤物件: 其堆疊帶本機路徑, 連線錯誤帶對端位址, 網址不能解析者帶完整網址
         if (useShowLog) {
-            let brief = status === null ? ` ${getDiagBriefErr(err, { format: 'text', nested: ['cause'], types: ['DOMException'] })}` : `, status[${status}]`
+            let brief = reason === '' ? ` ${getDiagBriefErr(err, { format: 'text', nested: ['cause'], types: ['DOMException'] })}` : `, ${reason}`
             console.log(`can not download file${brief}`)
         }
         throw hideUrl(err, url)

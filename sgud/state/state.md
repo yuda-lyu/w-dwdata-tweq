@@ -15,7 +15,7 @@
 - 現行行為(由依賴提供):`funAdd`、`funModify`、`funRemove` 單項失敗不中止本輪,另發 1 筆 `warn` 事件 `fail-items-stage-main`;`fdDwCurrent` 只收處理成功之項,失敗與未處理者維持前次內容而下輪重試;`end` 事件帶本輪結果 `{ success, failed, msgCancel, compare }`(`compare` 為比對所得之筆數,未完成比對者為 `null`)。本庫不提供 `funBeforeEnd` 設定。以預設 `funDownload`、`funGetCurrent` 多輪實跑確認(下輪重試、修好後入庫、下載失敗時 `fdDwAttime` 與 `fdDwCurrent` 皆不變)。
 - 測試:`test/unit-srLog.test.mjs` 14 案;全套案數見第 3 節。
 
-## 3. 預設處理函數之檔案操作、選項讀取與下載(R-FSE-01～13、R-OPT-01～05、R-NET-01～05、R-DOC-01～02)
+## 3. 預設處理函數之檔案操作、選項讀取與下載(R-FSE-01～13、R-OPT-01～05、R-NET-01～06、R-DOC-01～02)
 
 - 標題所列各條已完成。結果資料夾位置由 `src/getResultKind.mjs` 判四態;預設處理函數與 `downloadPics`、`cropPic` 之檔案操作皆檢查回傳並給固定訊息;寫檔皆為原子寫入;預設 `funAdd`、`funModify` 先於 `fdResultTemp` 產出、成功後替換(`src/renewFolder.mjs`)。行為改變載於 README〈Breaking changes〉。
 - 主鍵值(晚於 1.0.127):`<主鍵值>` 與 `<主鍵值>.json` 皆須能作 Windows 檔名,各平台一致;同一輪清單內與較前者僅大小寫不同者同列。不符之新增與變更項由 `w-dwdata-builder` 判失敗而不呼叫 `funAdd`、`funModify`(自給者亦同,晚於 1.0.128);判定函數 `isIdName`、`genIsCaseDup` 用建構器者。刪除項照常呼叫 `funRemove`,預設者只要求為單一名稱,舊版所留之結果可刪除。
@@ -57,7 +57,7 @@
 ## 8. tq1984(2026-12-31)
 
 - 本輪(晚於 1.0.128):前次數據之讀取與主鍵值判定換用 `w-dwdata-builder` 1.1.79 所提供者,刪除本庫自寫之同義函數;下載失敗改為取消本輪並帶固定訊息;四件外審發現處理完畢(第 3、4 節)。
-- 保留於本庫者:本身為連結之檢查與六個工作資料夾之建立(皆先於建構器執行,交由建構器時訊息或已建立之資料夾不同)、`getResultKind`(與 `fsGetEntryKind` 之判定不同,R-FSE-09)、`renewFolder` 之三步改名(R-FSE-06)。
+- 保留於本庫者:本身為連結之檢查與六個工作資料夾之建立(皆先於建構器執行,交由建構器時訊息或已建立之資料夾不同)、`renewFolder` 之三步改名(R-FSE-06)。
 - 主鍵值合格之輸入以新舊多輪對拍確認結果不變(刻意改變者除外)。
 
 ## 9. dw2080(2027-01-01)
@@ -65,3 +65,9 @@
 - 本輪(晚於 1.0.129):連結檢查依作業系統實際所到之處(R-FSE-12)、相對路徑於呼叫當下定案(R-OPT-05)、不能建立之資料夾名稱於入口拒絕(R-OPT-02)。
 - 非 2xx 之回應取消其本文而不等待,`src/cancelBody.mjs` 已併入呼叫處並刪除(R-NET-04);讀取本文失敗者帶 `httpStatus`(R-NET-01);`downloadPics` 之目的資料夾跟進連結(R-FSE-01)。
 - 有效輸入之新舊多輪對拍 0 處不同;機械變異無未處置者。
+
+## 10. gt2142(2027-01-01)
+
+- 本輪(晚於 1.0.130):圖檔之回應為 204、205 或本文 0 位元組者視為該次嘗試失敗,依既有次數重試,不寫檔(R-NET-06);`getResultKind` 改用 wsemi `fsGetEntryKind`,本庫不再自行呼叫 `lstat`(R-FSE-09)。
+- 新舊對拍:有內容之回應、四態與讀取被拒者結果不變;改變者只有 README〈Breaking changes〉所列各點。機械變異無未處置者。
+- 最近一次驗證:全套 385 passing、1 pending(建立檔案之符號連結須系統權限)、0 failing;eslint 0。

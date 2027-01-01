@@ -254,13 +254,14 @@ await new Promise((resolve) => ev.on('end', resolve))
 | `invalid fdDwCurrent: must not contain a symbolic link or junction` | 夾內第 1 層有連結;取消本輪 |
 | `invalid primary key value: must be a single file or folder name` | 不符〈主鍵值〉之規則;該項失敗 |
 | `invalid primary key value: result folder must be strictly inside fdResult` | 組出之結果資料夾不在 `fdResult` 內;該項失敗 |
-| `failed to check result folder` | 讀不到 `fdResult/<id>` 之種類;該項失敗 |
+| `failed to check result folder` | 讀不到 `fdResult/<id>` 之種類或其實際位置;該項失敗 |
 | `result folder is not a folder` | 刪除時 `fdResult/<id>` 為檔案或連結,不刪除;該項失敗 |
 | `failed to delete result folder` | 刪除結果失敗;該項失敗 |
 | `failed to create result folder` | `fdResult` 無法使用,或 `fdResult/<id>` 為檔案或連結;該項失敗 |
 | `failed to create temp folder` | 無法於 `fdResultTemp` 建立暫存資料夾;該項失敗,舊結果不變 |
 | `failed to create folder for pictures` | 無法建立圖檔之資料夾;該項失敗,舊結果不變 |
-| `can not download file, status[404]: Not Found` | 圖檔之回應非 2xx,帶狀態碼與狀態文字;該項失敗,舊結果不變 |
+| `can not download file, status[404]: Not Found` | 圖檔之回應非 2xx,或為沒有內容之 204、205,帶狀態碼與狀態文字;該項失敗,舊結果不變 |
+| `can not download file, empty response` | 圖檔之回應為 0 位元組;該項失敗,舊結果不變 |
 | `can not download file, invalid url` | 圖檔網址無效;該項失敗,舊結果不變 |
 | `failed to write file` | 寫入圖檔失敗;該項失敗,舊結果不變 |
 | `failed to read picture file` | 讀取待裁切之圖檔失敗;該項失敗,舊結果不變 |
@@ -272,6 +273,20 @@ await new Promise((resolve) => ev.on('end', resolve))
 圖檔下載之連線失敗與逾時,`msg` 為 Node.js 之 `fetch` 所給訊息(如 `fetch failed`).
 
 ## Breaking changes
+
+### A picture response without content is a failure
+Applies to the release after 1.0.130.
+
+- **A picture answered with status 204 or 205, or with a body of 0 bytes** (default `funAdd` and `funModify`)
+    - **Before**: a picture file of 0 bytes was saved.
+    - **After**: the try fails and is repeated like any other failed try (3 tries, 1 second apart). No file is written. When all tries fail, the item fails with `can not download file, status[204]: No Content` or `can not download file, empty response`, and the previous result stays. Each failed try prints `can not download file, status[204]` or `can not download file, empty response`.
+- **`fdResult/<id>` is there, but the system reports its real location as missing**
+    - **Before**: the item failed with `result folder is not a folder`, `failed to create result folder` or `failed to replace result folder`.
+    - **After**: it fails with `failed to check result folder` and the `code` `EINVAL`. Nothing is deleted or replaced, as before.
+- **`fdResult/<id>` is removed by another program while it is being checked**
+    - **Before**: the item failed.
+    - **After**: the folder counts as not there. The default `funRemove` reports the item as removed, and the default `funAdd` and `funModify` create the folder.
+- **Migration**: if your code compares these messages, or searches the console output for `can not download file`, accept the new ones.
 
 ### Relative folders are fixed when the function is called, and folder names that cannot be created are rejected first
 Applies to the release after 1.0.129.

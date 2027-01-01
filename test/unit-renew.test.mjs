@@ -632,21 +632,19 @@ describe('renew', function() {
             assert.strict.deepEqual(r, ['none', 'none', 'folder', 'other', 'other', 'other'])
         })
 
-        it('test renew: 兩次查詢之間項目已消失時判為none', function() {
+        it('test renew: 取得狀態後項目已消失時判為none', function() {
             let base = init('vanish')
             let fd = `${base}/dir`
             fs.mkdirSync(fd)
             let num = 0
-            beforeCall(fs, 'lstatSync', (p) => {
+            beforeCall(fs.realpathSync, 'native', (p) => {
                 if (isPath(p, fd)) {
                     num++
-                    if (num === 2) {
-                        fs.rmdirSync(fd)
-                    }
+                    fs.rmdirSync(fd)
                 }
             })
             assert.strict.deepEqual(getResultKind(fd), 'none')
-            assert.strict.deepEqual(num, 2)
+            assert.strict.deepEqual(num, 1)
         })
 
         it('test renew: 實體資料夾之實際路徑最末段與指定名稱不同(如以8.3短名指定)而上層列舉非連結時, 仍判為folder', function() {
